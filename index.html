@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Stillness · Meditation Timer</title>
+<style>
+  :root {
+    --bg: #000;
+    --fg: #8d8d99;
+    --fg-strong: #c4c4cc;
+    --dim: #3a3a44;
+    --line: #1c1c22;
+    --accent: #b8955a;
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+
+  main {
+    min-height: 100vh; min-height: 100svh;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    padding: max(2.5rem, env(safe-area-inset-top)) 1.5rem max(1.5rem, env(safe-area-inset-bottom));
+  }
+  .display { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem; text-align: center; }
+  .dots { display: flex; gap: .9rem; margin-bottom: .5rem; }
+  .dot { width: .7rem; height: .7rem; border-radius: 50%; border: 1px solid var(--dim); transition: background .6s, border-color .6s; }
+  .dot.done { background: var(--dim); }
+  .dot.now { background: var(--accent); border-color: var(--accent); }
+  #stageName { font-size: clamp(1.25rem, 5.5vw, 1.7rem); font-weight: 300; letter-spacing: .02em; color: var(--fg-strong); min-height: 1.4em; }
+  #time { font-size: clamp(4.5rem, 24vw, 9rem); font-weight: 200; line-height: 1; font-variant-numeric: tabular-nums; color: var(--fg-strong); transition: opacity .6s; }
+  #sub { font-size: .95rem; min-height: 1.3em; }
+  body.paused #time { opacity: .45; }
+
+  .controls { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 1.1rem; padding-bottom: .5rem; }
+  #startBtn {
+    width: min(62vw, 15rem); aspect-ratio: 1; border-radius: 50%;
+    background: #0d0d10; border: 2px solid var(--accent); color: var(--fg-strong);
+    font-size: 1.8rem; font-weight: 300; letter-spacing: .05em;
+  }
+  #startBtn:active { background: #17140f; }
+  #stopBtn {
+    width: min(80vw, 20rem); height: 4.5rem; border-radius: 2.25rem;
+    background: transparent; border: 2px solid var(--dim); font-size: 1.3rem; font-weight: 300;
+  }
+  #stopBtn.armed { border-color: #8a4a3a; color: #d08a78; }
+  #stopBtn:disabled { opacity: .25; cursor: default; }
+  #settingsBtn { background: none; border: none; color: var(--dim); font-size: .95rem; padding: .8rem 1.2rem; }
+  body.active #settingsBtn { visibility: hidden; }
+  #wakeNote { font-size: .8rem; color: var(--dim); min-height: 1em; }
+
+  /* Settings sheet */
+  #settings {
+    position: fixed; inset: 0; background: #050507; overflow-y: auto;
+    padding: max(1.5rem, env(safe-area-inset-top)) 1.5rem max(2rem, env(safe-area-inset-bottom));
+  }
+  #settings[hidden] { display: none; }
+  .sheet { max-width: 28rem; margin: 0 auto; }
+  .sheet h2 { font-weight: 300; color: var(--fg-strong); font-size: 1.4rem; margin: .5rem 0 1.5rem; display: flex; justify-content: space-between; align-items: center; }
+  .sheet h3 { font-weight: 400; font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin: 2rem 0 .75rem; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .9rem 0; border-bottom: 1px solid var(--line); }
+  .row label { flex: 1; }
+  .row small { display: block; color: var(--dim); font-size: .8rem; margin-top: .15rem; }
+  input[type=number] {
+    width: 5.5rem; padding: .6rem .7rem; font-size: 1.1rem; text-align: right;
+    background: #0d0d10; color: var(--fg-strong); border: 1px solid var(--dim); border-radius: .5rem;
+  }
+  input[type=checkbox] { width: 1.6rem; height: 1.6rem; accent-color: var(--accent); }
+  input[type=range] { width: 100%; accent-color: var(--accent); }
+  .bells { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
+  .bells button, .plain {
+    padding: 1rem .75rem; border-radius: .75rem; background: #0d0d10; border: 1px solid var(--dim); font-size: .95rem;
+  }
+  .bells button:active, .plain:active { border-color: var(--accent); }
+  #closeSettings { background: none; border: 1px solid var(--dim); border-radius: 2rem; padding: .5rem 1.2rem; font-size: 1rem; }
+  .total { color: var(--fg-strong); }
+</style>
+</head>
+<body>
+
+<main>
+  <div class="display">
+    <div class="dots" id="dots" aria-hidden="true"></div>
+    <div id="stageName" aria-live="polite">Ready</div>
+    <div id="time">15:00</div>
+    <div id="sub"></div>
+  </div>
+  <div class="controls">
+    <button id="startBtn">Start</button>
+    <button id="stopBtn" disabled>Stop</button>
+    <button id="settingsBtn">Settings</button>
+    <div id="wakeNote"></div>
+  </div>
+</main>
+
+<section id="settings" hidden>
+  <div class="sheet">
+    <h2>Settings <button id="closeSettings">Done</button></h2>
+
+    <h3>Stage durations (minutes)</h3>
+    <div id="durationRows"></div>
+    <div class="row"><span>Total</span><span class="total" id="totalLabel"></span></div>
+
+    <h3>Session</h3>
+    <div class="row">
+      <label for="settleChk">Settle-in delay<small>10 seconds of silence before the first bell</small></label>
+      <input type="checkbox" id="settleChk">
+    </div>
+
+    <h3>Volume</h3>
+    <div class="row"><input type="range" id="volume" min="0" max="1" step="0.01"></div>
+
+    <h3>Test bells</h3>
+    <div class="bells" id="testBells"></div>
+
+    <h3>&nbsp;</h3>
+    <button class="plain" id="resetBtn" style="width:100%">Reset to defaults</button>
+  </div>
+</section>
+
+<script>
+'use strict';
+
+/* ==========================================================================
+   BELL SOUNDS — tweak these to taste.
+   Each bell is a synthesized singing bowl: a set of inharmonic partials
+   (overtones), each with its own loudness and decay time. Real bowls have
+   overtones at roughly 2.7×, 5.1×, 8.4× … the fundamental, and each partial
+   is really two very close frequencies, which produces the slow "wah-wah"
+   beating you hear as a bowl rings.
+
+     fundamental    base pitch in Hz (lower = deeper bowl)
+     gain           overall loudness of this bell (0–1)
+     attack         seconds to reach full volume after the strike
+     mallet         loudness of the soft "tok" of the striker (0 = none)
+     malletTone     centre frequency (Hz) of that striker noise
+     strikes        how many times the bowl is struck
+     strikeGap      seconds between strikes
+     repeatVelocity loudness of strikes after the first (relative)
+     partials[]     ratio  – frequency as a multiple of the fundamental
+                    gain   – loudness of this overtone
+                    decay  – seconds until it has faded to silence
+                    beat   – beating rate in Hz (0 = no beating)
+   ========================================================================== */
+const BELLS = {
+  stage1: {                       // Breathing — deep, warm, long
+    label: '1 · Breathing',
+    fundamental: 196,             // G3
+    gain: 0.38, attack: 0.006, mallet: 0.10, malletTone: 900,
+    strikes: 1, strikeGap: 4, repeatVelocity: 0.75,
+    partials: [
+      { ratio: 1.00, gain: 1.00, decay: 16,  beat: 0.6 },
+      { ratio: 2.71, gain: 0.55, decay: 11,  beat: 1.1 },
+      { ratio: 5.15, gain: 0.22, decay: 7,   beat: 1.9 },
+      { ratio: 8.43, gain: 0.10, decay: 4.5, beat: 2.7 },
+      { ratio: 12.3, gain: 0.04, decay: 2.5, beat: 0   },
+    ],
+  },
+  stage2: {                       // Mind wandering — mid, airy, shimmering
+    label: '2 · Mind wandering',
+    fundamental: 262,             // C4
+    gain: 0.34, attack: 0.005, mallet: 0.09, malletTone: 1400,
+    strikes: 1, strikeGap: 4, repeatVelocity: 0.75,
+    partials: [
+      { ratio: 1.00, gain: 1.00, decay: 13,  beat: 0.9 },
+      { ratio: 2.76, gain: 0.70, decay: 10,  beat: 1.6 },
+      { ratio: 5.40, gain: 0.32, decay: 6,   beat: 2.4 },
+      { ratio: 8.90, gain: 0.14, decay: 3.5, beat: 3.2 },
+    ],
+  },
+  stage3: {                       // Body scan — higher, clear, pure
+    label: '3 · Body scan',
+    fundamental: 330,             // E4
+    gain: 0.30, attack: 0.004, mallet: 0.08, malletTone: 2000,
+    strikes: 1, strikeGap: 4, repeatVelocity: 0.75,
+    partials: [
+      { ratio: 1.00, gain: 1.00, decay: 12,  beat: 0.5 },
+      { ratio: 2.68, gain: 0.35, decay: 8,   beat: 1.0 },
+      { ratio: 5.05, gain: 0.12, decay: 4.5, beat: 1.7 },
+    ],
+  },
+  closing: {                      // End — very deep, struck three times
+    label: 'Closing',
+    fundamental: 147,             // D3
+    gain: 0.40, attack: 0.008, mallet: 0.10, malletTone: 700,
+    strikes: 3, strikeGap: 5, repeatVelocity: 0.8,
+    partials: [
+      { ratio: 1.00, gain: 1.00, decay: 20,  beat: 0.4 },
+      { ratio: 2.72, gain: 0.50, decay: 14,  beat: 0.9 },
+      { ratio: 5.20, gain: 0.22, decay: 8,   beat: 1.5 },
+      { ratio: 8.50, gain: 0.09, decay: 5,   beat: 2.2 },
+    ],
+  },
+};
+
+/* ========================== Session structure =========================== */
+const STAGES = [
+  { name: 'Diaphragmatic breathing', defaultMin: 5, bell: 'stage1' },
+  { name: 'Mind wandering',          defaultMin: 3, bell: 'stage2' },
+  { name: 'Body scan',               defaultMin: 7, bell: 'stage3' },
+];
+const CLOSING_BELL = 'closing';
+const SETTLE_SECONDS = 10;
+const LATE_BELL_GRACE = 5;   // if a bell was missed (audio suspended), still ring it if ≤ this many seconds late
+const KEEP_ALIVE = true;     // inaudible tone that discourages the browser from suspending audio in the background
+
+/* ============================== Settings ================================ */
+const STORE_KEY = 'meditation-timer-v1';
+const DEFAULTS = { minutes: STAGES.map(s => s.defaultMin), settle: true, volume: 0.8 };
+
+function loadSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (s && Array.isArray(s.minutes) && s.minutes.length === STAGES.length) {
+      return {
+        minutes: s.minutes.map((m, i) => (Number.isFinite(+m) && +m >= 0 ? +m : DEFAULTS.minutes[i])),
+        settle: s.settle !== false,
+        volume: Number.isFinite(+s.volume) ? Math.min(1, Math.max(0, +s.volume)) : DEFAULTS.volume,
+      };
+    }
+  } catch (e) { /* ignore corrupt storage */ }
+  return structuredClone(DEFAULTS);
+}
+function saveSettings() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (e) {}
+}
+let settings = loadSettings();
+
+/* ============================= Audio engine ============================= */
+let ctx = null, master = null, noiseBuf = null, keepAlive = null, resuming = false;
+
+const volumeToGain = v => v * v; // perceptual curve
+
+function ensureAudio() {
+  if (!ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC({ latencyHint: 'playback' });
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -6; limiter.knee.value = 6; limiter.ratio.value = 12;
+    limiter.attack.value = 0.003; limiter.release.value = 0.25;
+    master = ctx.createGain();
+    master.gain.value = volumeToGain(settings.volume);
+    master.connect(limiter).connect(ctx.destination);
+
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  // iOS: play through the silent switch (Safari 16.4+)
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  if (ctx.state !== 'running') ctx.resume();
+  return ctx;
+}
+
+function startKeepAlive() {
+  if (!KEEP_ALIVE || keepAlive) return;
+  const osc = ctx.createOscillator(), g = ctx.createGain();
+  osc.frequency.value = 20; g.gain.value = 0.0008; // far below audibility
+  osc.connect(g).connect(ctx.destination);
+  osc.start();
+  keepAlive = osc;
+}
+function stopKeepAlive() {
+  if (keepAlive) { try { keepAlive.stop(); } catch (e) {} keepAlive = null; }
+}
+
+/** Strike a bowl once at audio time t. Pushes sources into `sources`, returns end time. */
+function strikeBowl(cfg, t, velocity, bus, sources) {
+  let end = t;
+  for (const p of cfg.partials) {
+    if (!(p.gain > 0)) continue;
+    const f = cfg.fundamental * p.ratio;
+    const beating = p.beat > 0;
+    const peak = p.gain * velocity * (beating ? 0.5 : 1);
+    const stopAt = t + cfg.attack + p.decay + 0.05;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.exponentialRampToValueAtTime(peak, t + cfg.attack);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + cfg.attack + p.decay);
+    env.connect(bus);
+
+    for (const freq of beating ? [f, f + p.beat] : [f]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      osc.connect(env);
+      osc.start(t); osc.stop(stopAt);
+      sources.push(osc);
+    }
+    end = Math.max(end, stopAt);
+  }
+  if (cfg.mallet > 0) {
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+    bp.frequency.value = cfg.malletTone; bp.Q.value = 1.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(cfg.mallet * velocity, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    n.connect(bp).connect(g).connect(bus);
+    n.start(t); n.stop(t + 0.12);
+    sources.push(n);
+  }
+  return end;
+}
+
+/** Ring a bell (possibly several strikes) at audio time `when`. */
+function ringBell(key, when) {
+  const cfg = BELLS[key];
+  const bus = ctx.createGain();
+  bus.gain.value = cfg.gain;
+  bus.connect(master);
+  const sources = [];
+  let end = when;
+  for (let s = 0; s < cfg.strikes; s++) {
+    const vel = s === 0 ? 1 : cfg.repeatVelocity;
+    end = Math.max(end, strikeBowl(cfg, when + s * cfg.strikeGap, vel, bus, sources));
+  }
+  return { bus, sources, when, end };
+}
+
+/** Cancel a scheduled bell. If it's already sounding, fade it over `fade` seconds. */
+function silenceBell(b, fade = 0) {
+  const now = ctx.currentTime;
+  if (fade > 0 && b.when <= now) {
+    b.bus.gain.cancelScheduledValues(now);
+    b.bus.gain.setValueAtTime(b.bus.gain.value, now);
+    b.bus.gain.linearRampToValueAtTime(0, now + fade);
+    setTimeout(() => silenceBell(b, 0), fade * 1000 + 100);
+    return;
+  }
+  for (const s of b.sources) { try { s.stop(); } catch (e) {} }
+  try { b.bus.disconnect(); } catch (e) {}
+}
+
+/* ============================ Session engine ============================ */
+/*
+ * The wall clock (Date.now) is the source of truth for elapsed time, so the
+ * display is always correct after the screen locks or the tab is hidden.
+ * All bells are pre-scheduled on the Web Audio clock, which keeps running
+ * in the background, so they ring on time even when JS timers are throttled.
+ * If the audio clock drifts or was suspended, bells are rescheduled.
+ */
+const session = {
+  state: 'idle',        // idle | running | paused | done
+  events: [],           // { t, bell, fired }
+  segments: [],         // { name, start, end, idx }
+  total: 0,
+  startWall: 0,         // Date.now() at elapsed 0 (adjusted on resume)
+  pausedElapsed: 0,
+  anchor: 0,            // ctx.currentTime corresponding to elapsed 0
+  scheduled: [],        // bells handed to the audio engine
+};
+
+function buildTimeline() {
+  const events = [], segments = [];
+  let t = 0;
+  if (settings.settle) { segments.push({ name: 'Settling in', start: 0, end: SETTLE_SECONDS, idx: -1 }); t = SETTLE_SECONDS; }
+  STAGES.forEach((st, i) => {
+    const d = Math.round(settings.minutes[i] * 60);
+    if (d <= 0) return; // 0 minutes = skip stage
+    events.push({ t, bell: st.bell, fired: false });
+    segments.push({ name: st.name, start: t, end: t + d, idx: i });
+    t += d;
+  });
+  events.push({ t, bell: CLOSING_BELL, fired: false });
+  Object.assign(session, { events, segments, total: t });
+}
+
+function elapsed() {
+  if (session.state === 'running') return (Date.now() - session.startWall) / 1000;
+  if (session.state === 'paused') return session.pausedElapsed;
+  if (session.state === 'done') return session.total;
+  return 0;
+}
+
+/** Cancel bells that haven't started; mark ones already sounding as fired. */
+function cancelPending() {
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  for (const s of session.scheduled) {
+    if (s.when > now + 0.02) silenceBell(s);
+    else s.ev.fired = true;
+  }
+  session.scheduled = [];
+}
+
+function scheduleBells() {
+  cancelPending();
+  const el = elapsed(), now = ctx.currentTime;
+  session.anchor = now - el;
+  for (const ev of session.events) {
+    if (ev.fired || ev.t < el - LATE_BELL_GRACE) continue;
+    const when = Math.max(now + 0.05, session.anchor + ev.t);
+    const b = ringBell(ev.bell, when);
+    b.ev = ev;
+    session.scheduled.push(b);
+  }
+}
+
+function start() {
+  ensureAudio();
+  buildTimeline();
+  session.state = 'running';
+  session.startWall = Date.now();
+  session.pausedElapsed = 0;
+  startKeepAlive();
+  scheduleBells();
+  acquireWakeLock();
+  render();
+}
+
+function pause() {
+  session.pausedElapsed = elapsed();
+  session.state = 'paused';
+  cancelPending();
+  render();
+}
+
+function resume() {
+  ensureAudio();
+  session.startWall = Date.now() - session.pausedElapsed * 1000;
+  session.state = 'running';
+  startKeepAlive();
+  scheduleBells();
+  acquireWakeLock();
+  render();
+}
+
+function stop() {
+  if (ctx) {
+    for (const s of session.scheduled) silenceBell(s, 1.5);
+  }
+  session.scheduled = [];
+  session.state = 'idle';
+  stopKeepAlive();
+  releaseWakeLock();
+  buildTimeline();
+  render();
+}
+
+function finish() {
+  session.state = 'done';
+  releaseWakeLock();
+  // let the closing bell ring out before dropping the keep-alive
+  const last = session.scheduled[session.scheduled.length - 1];
+  const ms = last && ctx ? Math.max(0, (last.end - ctx.currentTime) * 1000) : 0;
+  setTimeout(() => { if (session.state !== 'running') stopKeepAlive(); }, ms + 500);
+  render();
+}
+
+function tick() {
+  if (session.state !== 'running') return;
+  if (elapsed() >= session.total) { finish(); return; }
+
+  if (ctx) {
+    if (ctx.state !== 'running') {
+      if (!resuming) {
+        resuming = true;
+        ctx.resume().then(() => { if (session.state === 'running') scheduleBells(); })
+          .catch(() => {}).finally(() => { resuming = false; });
+      }
+    } else {
+      // keep bells marked as fired once they start sounding
+      for (const s of session.scheduled) if (s.when <= ctx.currentTime) s.ev.fired = true;
+      const drift = ctx.currentTime - (session.anchor + elapsed());
+      if (Math.abs(drift) > 0.5) scheduleBells();
+    }
+  }
+  render();
+}
+setInterval(tick, 250);
+
+/* =============================== Wake Lock ============================== */
+let wakeLock = null;
+async function acquireWakeLock() {
+  if (!('wakeLock' in navigator) || wakeLock) return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  } catch (e) { /* denied, e.g. low battery or not visible */ }
+}
+function releaseWakeLock() {
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (session.state === 'running' || session.state === 'paused') acquireWakeLock();
+    tick();
+    render();
+  }
+});
+
+/* ================================== UI ================================== */
+const $ = id => document.getElementById(id);
+const ui = {
+  dots: $('dots'), stageName: $('stageName'), time: $('time'), sub: $('sub'),
+  start: $('startBtn'), stop: $('stopBtn'), settingsBtn: $('settingsBtn'), wakeNote: $('wakeNote'),
+  settings: $('settings'), durationRows: $('durationRows'), totalLabel: $('totalLabel'),
+  settle: $('settleChk'), volume: $('volume'), testBells: $('testBells'),
+};
+
+function fmt(sec) {
+  sec = Math.max(0, Math.ceil(sec - 0.001));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+function fmtMinutes(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return s ? `${m} min ${s} s` : `${m} min`;
+}
+
+STAGES.forEach(() => {
+  const d = document.createElement('span');
+  d.className = 'dot';
+  ui.dots.appendChild(d);
+});
+
+function render() {
+  const st = session.state, el = elapsed();
+  document.body.classList.toggle('active', st === 'running' || st === 'paused');
+  document.body.classList.toggle('paused', st === 'paused');
+
+  let currentIdx = -2;
+  if (st === 'idle') {
+    ui.stageName.textContent = 'Ready';
+    ui.time.textContent = fmt(session.total);
+    ui.sub.textContent = settings.settle ? `+ ${SETTLE_SECONDS} s settle-in` : '';
+  } else if (st === 'done') {
+    ui.stageName.textContent = 'Session complete';
+    ui.time.textContent = '00:00';
+    ui.sub.textContent = fmtMinutes(session.total);
+    currentIdx = STAGES.length;
+  } else {
+    let seg = session.segments[0];
+    for (const s of session.segments) if (s.start <= el) seg = s;
+    currentIdx = seg.idx;
+    ui.stageName.textContent = seg.name;
+    ui.time.textContent = fmt(seg.end - el);
+    ui.sub.textContent = (st === 'paused' ? 'Paused · ' : '') + `${fmt(session.total - el)} left in session`;
+  }
+
+  [...ui.dots.children].forEach((d, i) => {
+    d.classList.toggle('now', i === currentIdx);
+    d.classList.toggle('done', currentIdx > i);
+  });
+
+  ui.start.textContent = st === 'running' ? 'Pause' : st === 'paused' ? 'Resume' : 'Start';
+  ui.stop.disabled = !(st === 'running' || st === 'paused');
+  if (ui.stop.disabled) disarmStop();
+  ui.wakeNote.textContent = 'wakeLock' in navigator ? '' : 'Screen wake lock not supported in this browser';
+}
+
+ui.start.addEventListener('click', () => {
+  const st = session.state;
+  if (st === 'running') pause();
+  else if (st === 'paused') resume();
+  else start();
+});
+
+// Stop needs two taps (so a stray touch with eyes closed won't end the session)
+let stopTimer = null;
+function disarmStop() {
+  clearTimeout(stopTimer); stopTimer = null;
+  ui.stop.classList.remove('armed'); ui.stop.textContent = 'Stop';
+}
+ui.stop.addEventListener('click', () => {
+  if (stopTimer) { disarmStop(); stop(); return; }
+  ui.stop.classList.add('armed'); ui.stop.textContent = 'Tap again to stop';
+  stopTimer = setTimeout(disarmStop, 3000);
+});
+
+/* ------------------------------ Settings UI ----------------------------- */
+function buildSettingsUI() {
+  ui.durationRows.innerHTML = '';
+  STAGES.forEach((st, i) => {
+    const row = document.createElement('div');
+    row.className = 'row';
+    const id = `dur${i}`;
+    row.innerHTML = `<label for="${id}">${i + 1}. ${st.name}</label>
+      <input type="number" id="${id}" inputmode="decimal" min="0" max="240" step="0.5">`;
+    const input = row.querySelector('input');
+    input.value = settings.minutes[i];
+    input.addEventListener('change', () => {
+      let v = parseFloat(input.value);
+      if (!Number.isFinite(v) || v < 0) v = STAGES[i].defaultMin;
+      v = Math.min(240, Math.round(v * 60) / 60);
+      settings.minutes[i] = v;
+      if (settings.minutes.every(m => m <= 0)) settings.minutes[i] = v = STAGES[i].defaultMin;
+      input.value = v;
+      onSettingsChanged();
+    });
+    ui.durationRows.appendChild(row);
+  });
+  ui.settle.checked = settings.settle;
+  ui.volume.value = settings.volume;
+}
+
+function onSettingsChanged() {
+  saveSettings();
+  if (session.state === 'idle' || session.state === 'done') { session.state = 'idle'; buildTimeline(); }
+  const stagesSec = settings.minutes.reduce((a, m) => a + Math.round(m * 60), 0);
+  ui.totalLabel.textContent = fmtMinutes(stagesSec);
+  render();
+}
+
+ui.settle.addEventListener('change', () => { settings.settle = ui.settle.checked; onSettingsChanged(); });
+ui.volume.addEventListener('input', () => {
+  settings.volume = +ui.volume.value;
+  if (master) master.gain.setTargetAtTime(volumeToGain(settings.volume), ctx.currentTime, 0.05);
+});
+ui.volume.addEventListener('change', saveSettings);
+
+Object.entries(BELLS).forEach(([key, cfg]) => {
+  const b = document.createElement('button');
+  b.textContent = cfg.label;
+  b.addEventListener('click', () => { ensureAudio(); ringBell(key, ctx.currentTime + 0.05); });
+  ui.testBells.appendChild(b);
+});
+
+$('resetBtn').addEventListener('click', () => {
+  settings = structuredClone(DEFAULTS);
+  if (master) master.gain.setTargetAtTime(volumeToGain(settings.volume), ctx.currentTime, 0.05);
+  buildSettingsUI();
+  onSettingsChanged();
+});
+ui.settingsBtn.addEventListener('click', () => { ui.settings.hidden = false; });
+$('closeSettings').addEventListener('click', () => { ui.settings.hidden = true; });
+
+buildSettingsUI();
+onSettingsChanged();
+</script>
+</body>
+</html>
