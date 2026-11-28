@@ -82,6 +82,15 @@
   }
   .bells button:active, .plain:active { border-color: var(--accent); }
   .bells button.selected { border-color: var(--accent); color: var(--fg-strong); }
+  .choices { display: flex; flex-direction: column; gap: .6rem; transition: opacity .3s; }
+  .choices.off { opacity: .45; }
+  .choice { display: flex; gap: .6rem; }
+  .choice button { background: #0d0d10; border: 1px solid var(--dim); border-radius: .75rem; }
+  .choice .pick { flex: 1; text-align: left; padding: .85rem 1rem; font-size: .95rem; }
+  .choice .pick small { display: block; color: var(--dim); font-size: .8rem; margin-top: .15rem; }
+  .choice .pick.selected { border-color: var(--accent); color: var(--fg-strong); }
+  .choice .preview { width: 3.5rem; flex: none; font-size: .9rem; }
+  .choice button:active { border-color: var(--accent); }
   #closeSettings { background: none; border: 1px solid var(--dim); border-radius: 2rem; padding: .5rem 1.2rem; font-size: 1rem; }
   .total { color: var(--fg-strong); }
 </style>
@@ -120,8 +129,15 @@
     <h3>Volume</h3>
     <div class="row"><input type="range" id="volume" min="0" max="1" step="0.01"></div>
 
-    <h3>Bell style</h3>
-    <div class="bells" id="bellStyles"></div>
+    <h3>Chime</h3>
+    <div class="choices" id="bellStyles"></div>
+
+    <h3>Background noise</h3>
+    <div class="row">
+      <label for="noiseChk">Play during session<small>Fades in at the start and out at the end</small></label>
+      <input type="checkbox" id="noiseChk">
+    </div>
+    <div class="choices" id="noiseTypes" style="margin-top:.75rem"></div>
 
     <h3>Test bells</h3>
     <div class="bells" id="testBells"></div>
@@ -159,103 +175,130 @@ const BELL_LABELS = {
   stage1: '1 · Breathing', stage2: '2 · Mind wandering', stage3: '3 · Body scan', closing: 'Closing',
 };
 
-/* Temple — a small rin bowl, lightly tapped with a padded striker.
-   Quiet, few overtones, short gentle ring. Modest rather than grand. */
-const TEMPLE_BELLS = {
-  stage1: {                       // Breathing — warm, soft
-    fundamental: 440,             // A4
-    gain: 0.20, attack: 0.012, mallet: 0.035, malletTone: 500,
+/* All three styles share the same character: a slow, padded strike (no
+   bright "tok"), very few high overtones, and a long, gentle fade. Each stage
+   is pitched one step higher than the last so you can tell them apart. */
+
+/* Small rin bell: light and high, like a small temple bell. */
+const RIN_BELLS = {
+  stage1: {                       // C5
+    fundamental: 523, gain: 0.16, attack: 0.05, mallet: 0.006, malletTone: 350,
     strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
     partials: [
-      { ratio: 1.00, gain: 1.00, decay: 9,   beat: 0.35 },
-      { ratio: 2.74, gain: 0.22, decay: 5,   beat: 0.7  },
-      { ratio: 5.18, gain: 0.05, decay: 2.5, beat: 0    },
+      { ratio: 1.00, gain: 1.00, decay: 14, beat: 0.3 },
+      { ratio: 2.71, gain: 0.12, decay: 6,  beat: 0.6 },
+      { ratio: 5.10, gain: 0.02, decay: 3,  beat: 0   },
     ],
   },
-  stage2: {                       // Mind wandering — a touch brighter
-    fundamental: 523,             // C5
-    gain: 0.18, attack: 0.012, mallet: 0.035, malletTone: 550,
+  stage2: {                       // D5
+    fundamental: 587, gain: 0.15, attack: 0.05, mallet: 0.006, malletTone: 350,
     strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
     partials: [
-      { ratio: 1.00, gain: 1.00, decay: 8,   beat: 0.45 },
-      { ratio: 2.76, gain: 0.20, decay: 4.5, beat: 0.8  },
-      { ratio: 5.25, gain: 0.04, decay: 2,   beat: 0    },
+      { ratio: 1.00, gain: 1.00, decay: 13, beat: 0.35 },
+      { ratio: 2.73, gain: 0.11, decay: 5.5, beat: 0.65 },
+      { ratio: 5.15, gain: 0.02, decay: 2.5, beat: 0   },
     ],
   },
-  stage3: {                       // Body scan — small, clear
-    fundamental: 659,             // E5
-    gain: 0.16, attack: 0.012, mallet: 0.03, malletTone: 600,
+  stage3: {                       // E5
+    fundamental: 659, gain: 0.14, attack: 0.05, mallet: 0.006, malletTone: 350,
     strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
     partials: [
-      { ratio: 1.00, gain: 1.00, decay: 7,   beat: 0.3 },
-      { ratio: 2.70, gain: 0.15, decay: 3.5, beat: 0.6 },
-    ],
-  },
-  closing: {                      // End — three soft taps, each a little quieter
-    fundamental: 392,             // G4
-    gain: 0.20, attack: 0.012, mallet: 0.035, malletTone: 480,
-    strikes: 3, strikeGap: 4.5, repeatVelocity: 0.65,
-    partials: [
-      { ratio: 1.00, gain: 1.00, decay: 10,  beat: 0.3 },
-      { ratio: 2.73, gain: 0.20, decay: 5.5, beat: 0.6 },
-      { ratio: 5.20, gain: 0.04, decay: 2.5, beat: 0   },
+      { ratio: 1.00, gain: 1.00, decay: 12, beat: 0.3 },
+      { ratio: 2.70, gain: 0.10, decay: 5,  beat: 0.6 },
     ],
   },
 };
 
-/* Singing bowl — the original: large, deep, long and resonant. */
+/* Singing bowl: warm, mid-pitched, with a slow shimmer. */
 const BOWL_BELLS = {
-  stage1: {                       // Breathing — deep, warm, long
-    fundamental: 196,             // G3
-    gain: 0.38, attack: 0.006, mallet: 0.10, malletTone: 900,
-    strikes: 1, strikeGap: 4, repeatVelocity: 0.75,
+  stage1: {                       // C4
+    fundamental: 262, gain: 0.22, attack: 0.06, mallet: 0.006, malletTone: 300,
+    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
     partials: [
-      { ratio: 1.00, gain: 1.00, decay: 16,  beat: 0.6 },
-      { ratio: 2.71, gain: 0.55, decay: 11,  beat: 1.1 },
-      { ratio: 5.15, gain: 0.22, decay: 7,   beat: 1.9 },
-      { ratio: 8.43, gain: 0.10, decay: 4.5, beat: 2.7 },
-      { ratio: 12.3, gain: 0.04, decay: 2.5, beat: 0   },
+      { ratio: 1.00, gain: 1.00, decay: 18, beat: 0.5 },
+      { ratio: 2.72, gain: 0.25, decay: 10, beat: 0.9 },
+      { ratio: 5.20, gain: 0.05, decay: 5,  beat: 0   },
     ],
   },
-  stage2: {                       // Mind wandering — mid, airy, shimmering
-    fundamental: 262,             // C4
-    gain: 0.34, attack: 0.005, mallet: 0.09, malletTone: 1400,
-    strikes: 1, strikeGap: 4, repeatVelocity: 0.75,
+  stage2: {                       // D4
+    fundamental: 294, gain: 0.21, attack: 0.06, mallet: 0.006, malletTone: 300,
+    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
     partials: [
-      { ratio: 1.00, gain: 1.00, decay: 13,  beat: 0.9 },
-      { ratio: 2.76, gain: 0.70, decay: 10,  beat: 1.6 },
-      { ratio: 5.40, gain: 0.32, decay: 6,   beat: 2.4 },
-      { ratio: 8.90, gain: 0.14, decay: 3.5, beat: 3.2 },
+      { ratio: 1.00, gain: 1.00, decay: 17, beat: 0.55 },
+      { ratio: 2.74, gain: 0.24, decay: 9,  beat: 0.95 },
+      { ratio: 5.25, gain: 0.05, decay: 4.5, beat: 0  },
     ],
   },
-  stage3: {                       // Body scan — higher, clear, pure
-    fundamental: 330,             // E4
-    gain: 0.30, attack: 0.004, mallet: 0.08, malletTone: 2000,
-    strikes: 1, strikeGap: 4, repeatVelocity: 0.75,
+  stage3: {                       // E4
+    fundamental: 330, gain: 0.20, attack: 0.06, mallet: 0.006, malletTone: 300,
+    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
     partials: [
-      { ratio: 1.00, gain: 1.00, decay: 12,  beat: 0.5 },
-      { ratio: 2.68, gain: 0.35, decay: 8,   beat: 1.0 },
-      { ratio: 5.05, gain: 0.12, decay: 4.5, beat: 1.7 },
-    ],
-  },
-  closing: {                      // End — very deep, struck three times
-    fundamental: 147,             // D3
-    gain: 0.40, attack: 0.008, mallet: 0.10, malletTone: 700,
-    strikes: 3, strikeGap: 5, repeatVelocity: 0.8,
-    partials: [
-      { ratio: 1.00, gain: 1.00, decay: 20,  beat: 0.4 },
-      { ratio: 2.72, gain: 0.50, decay: 14,  beat: 0.9 },
-      { ratio: 5.20, gain: 0.22, decay: 8,   beat: 1.5 },
-      { ratio: 8.50, gain: 0.09, decay: 5,   beat: 2.2 },
+      { ratio: 1.00, gain: 1.00, decay: 16, beat: 0.45 },
+      { ratio: 2.70, gain: 0.22, decay: 8,  beat: 0.85 },
+      { ratio: 5.15, gain: 0.04, decay: 4,  beat: 0   },
     ],
   },
 };
 
-/* Selectable bell styles (shown in Settings). Add your own here. */
-const BELL_SETS = {
-  temple: { label: 'Temple',       bells: TEMPLE_BELLS },
-  bowl:   { label: 'Singing bowl', bells: BOWL_BELLS },
+/* Deep bowl: low and soft, almost felt more than heard. */
+const DEEP_BELLS = {
+  stage1: {                       // C3
+    fundamental: 131, gain: 0.30, attack: 0.08, mallet: 0, malletTone: 250,
+    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
+    partials: [
+      { ratio: 1.00, gain: 1.00, decay: 20, beat: 0.35 },
+      { ratio: 2.71, gain: 0.40, decay: 13, beat: 0.7  },
+      { ratio: 5.15, gain: 0.08, decay: 6,  beat: 1.1  },
+    ],
+  },
+  stage2: {                       // D3
+    fundamental: 147, gain: 0.29, attack: 0.08, mallet: 0, malletTone: 250,
+    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
+    partials: [
+      { ratio: 1.00, gain: 1.00, decay: 19, beat: 0.4 },
+      { ratio: 2.73, gain: 0.38, decay: 12, beat: 0.75 },
+      { ratio: 5.20, gain: 0.07, decay: 5.5, beat: 1.2 },
+    ],
+  },
+  stage3: {                       // E3
+    fundamental: 165, gain: 0.28, attack: 0.08, mallet: 0, malletTone: 250,
+    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
+    partials: [
+      { ratio: 1.00, gain: 1.00, decay: 18, beat: 0.35 },
+      { ratio: 2.70, gain: 0.36, decay: 11, beat: 0.7  },
+      { ratio: 5.10, gain: 0.06, decay: 5,  beat: 1.0  },
+    ],
+  },
 };
+
+/* "Session ended" sound: the same whichever style is picked. A G3 bowl,
+   struck softly three times, each strike quieter than the last. */
+const CLOSING_SOUND = {
+  fundamental: 196, gain: 0.22, attack: 0.04, mallet: 0.008, malletTone: 300,
+  strikes: 3, strikeGap: 5, repeatVelocity: 0.7,
+  partials: [
+    { ratio: 1.00, gain: 1.00, decay: 22, beat: 0.4 },
+    { ratio: 2.72, gain: 0.30, decay: 12, beat: 0.8 },
+    { ratio: 5.20, gain: 0.06, decay: 6,  beat: 0   },
+  ],
+};
+
+/* Chime styles you can pick in Settings. Add your own here. */
+const BELL_SETS = {
+  rin:  { label: 'Small rin bell', desc: 'Light and high, like a small temple bell', bells: RIN_BELLS },
+  bowl: { label: 'Singing bowl',   desc: 'Warm and mid-pitched, with a slow shimmer', bells: BOWL_BELLS },
+  deep: { label: 'Deep bowl',      desc: 'Low and soft, almost felt more than heard', bells: DEEP_BELLS },
+};
+const LEGACY_BELL_SETS = { temple: 'rin' }; // keys saved by older versions
+
+/* Background noise. `gain` sets each type's level under the chimes. */
+const NOISE_TYPES = {
+  white: { label: 'White', desc: 'Even hiss, like a fan',         gain: 0.07 },
+  pink:  { label: 'Pink',  desc: 'Softer, like steady rain',      gain: 0.11 },
+  brown: { label: 'Brown', desc: 'Deep rumble, like distant surf', gain: 0.16 },
+};
+const NOISE_FADE_IN = 4;     // seconds
+const NOISE_FADE_OUT = 4;
 
 /* ========================== Session structure =========================== */
 const STAGES = [
@@ -270,7 +313,10 @@ const KEEP_ALIVE = true;     // inaudible tone that discourages the browser from
 
 /* ============================== Settings ================================ */
 const STORE_KEY = 'meditation-timer-v1';
-const DEFAULTS = { minutes: STAGES.map(s => s.defaultMin), settle: true, volume: 0.8, bellSet: 'temple' };
+const DEFAULTS = {
+  minutes: STAGES.map(s => s.defaultMin), settle: true, volume: 0.5,
+  bellSet: 'bowl', noise: false, noiseType: 'pink',
+};
 
 function loadSettings() {
   try {
@@ -280,7 +326,9 @@ function loadSettings() {
         minutes: s.minutes.map((m, i) => (Number.isFinite(+m) && +m >= 0 ? +m : DEFAULTS.minutes[i])),
         settle: s.settle !== false,
         volume: Number.isFinite(+s.volume) ? Math.min(1, Math.max(0, +s.volume)) : DEFAULTS.volume,
-        bellSet: s.bellSet in BELL_SETS ? s.bellSet : DEFAULTS.bellSet,
+        bellSet: (() => { const k = LEGACY_BELL_SETS[s.bellSet] || s.bellSet; return k in BELL_SETS ? k : DEFAULTS.bellSet; })(),
+        noise: s.noise === true,
+        noiseType: s.noiseType in NOISE_TYPES ? s.noiseType : DEFAULTS.noiseType,
       };
     }
   } catch (e) { /* ignore corrupt storage */ }
@@ -340,8 +388,8 @@ function strikeBowl(cfg, t, velocity, bus, sources) {
     const stopAt = t + cfg.attack + p.decay + 0.05;
 
     const env = ctx.createGain();
-    env.gain.setValueAtTime(0.0001, t);
-    env.gain.exponentialRampToValueAtTime(peak, t + cfg.attack);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(peak, t + cfg.attack);
     env.gain.exponentialRampToValueAtTime(0.0001, t + cfg.attack + p.decay);
     env.connect(bus);
 
@@ -370,9 +418,14 @@ function strikeBowl(cfg, t, velocity, bus, sources) {
   return end;
 }
 
+function bellConfig(key, setKey = settings.bellSet) {
+  if (key === CLOSING_BELL) return CLOSING_SOUND;
+  return (BELL_SETS[setKey] || BELL_SETS[DEFAULTS.bellSet]).bells[key];
+}
+
 /** Ring a bell (possibly several strikes) at audio time `when`. */
-function ringBell(key, when) {
-  const cfg = BELL_SETS[settings.bellSet].bells[key];
+function ringBell(key, when, setKey) {
+  const cfg = bellConfig(key, setKey);
   const bus = ctx.createGain();
   bus.gain.value = cfg.gain;
   bus.connect(master);
@@ -397,6 +450,79 @@ function silenceBell(b, fade = 0) {
   }
   for (const s of b.sources) { try { s.stop(); } catch (e) {} }
   try { b.bus.disconnect(); } catch (e) {}
+}
+
+/* =========================== Background noise =========================== */
+const noiseBuffers = {};
+let noisePlayer = null;
+
+/** 8 s of looping noise, with the ends crossfaded so the loop has no seam. */
+function noiseBuffer(type) {
+  if (noiseBuffers[type]) return noiseBuffers[type];
+  const sr = ctx.sampleRate, N = sr * 8, F = Math.floor(sr * 0.5);
+  const raw = new Float32Array(N + F);
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, last = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const w = Math.random() * 2 - 1;
+    if (type === 'pink') {          // Paul Kellet's pink-noise filter
+      b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759;
+      b2 = 0.96900 * b2 + w * 0.1538520; b3 = 0.86650 * b3 + w * 0.3104856;
+      b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+      raw[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362; b6 = w * 0.115926;
+    } else if (type === 'brown') {  // leaky integrator
+      last = (last + 0.02 * w) / 1.02; raw[i] = last;
+    } else raw[i] = w;
+  }
+  for (let i = 0; i < F; i++) {     // equal-power crossfade of tail into head
+    const a = i / F;
+    raw[i] = raw[i] * Math.sqrt(a) + raw[N + i] * Math.sqrt(1 - a);
+  }
+  let sum = 0;
+  for (let i = 0; i < N; i++) sum += raw[i] * raw[i];
+  const k = 0.25 / Math.sqrt(sum / N); // same loudness (RMS) for every type
+  const buf = ctx.createBuffer(1, N, sr), d = buf.getChannelData(0);
+  for (let i = 0; i < N; i++) d[i] = raw[i] * k;
+  return (noiseBuffers[type] = buf);
+}
+
+function startNoise(type, fadeIn = NOISE_FADE_IN) {
+  stopNoise(0.3);
+  const now = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer(type); src.loop = true;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, now);
+  g.gain.linearRampToValueAtTime(NOISE_TYPES[type].gain, now + fadeIn);
+  src.connect(g).connect(master);
+  src.start(now);
+  noisePlayer = { src, g };
+}
+
+function stopNoise(fade = NOISE_FADE_OUT) {
+  clearTimeout(noisePreviewTimer);
+  if (!noisePlayer || !ctx) return;
+  const { src, g } = noisePlayer, now = ctx.currentTime;
+  noisePlayer = null;
+  g.gain.cancelScheduledValues(now);
+  g.gain.setValueAtTime(g.gain.value, now);
+  g.gain.linearRampToValueAtTime(0, now + fade);
+  try { src.stop(now + fade + 0.05); } catch (e) {}
+}
+
+function sessionNoiseOn() { if (settings.noise) startNoise(settings.noiseType); }
+
+let noisePreviewTimer = null;
+function previewNoise(type) {
+  ensureAudio();
+  startNoise(type, 0.6);
+  noisePreviewTimer = setTimeout(() => stopNoise(1.5), 4000);
+}
+
+let chimePreview = null;
+function previewChime(setKey) {
+  ensureAudio();
+  if (chimePreview) silenceBell(chimePreview, 0.3);
+  chimePreview = ringBell('stage1', ctx.currentTime + 0.05, setKey);
 }
 
 /* ============================ Session engine ============================ */
@@ -472,6 +598,7 @@ function start() {
   session.pausedElapsed = 0;
   startKeepAlive();
   scheduleBells();
+  sessionNoiseOn();
   acquireWakeLock();
   render();
 }
@@ -480,6 +607,7 @@ function pause() {
   session.pausedElapsed = elapsed();
   session.state = 'paused';
   cancelPending();
+  stopNoise(2);
   render();
 }
 
@@ -489,6 +617,7 @@ function resume() {
   session.state = 'running';
   startKeepAlive();
   scheduleBells();
+  sessionNoiseOn();
   acquireWakeLock();
   render();
 }
@@ -499,6 +628,7 @@ function stop() {
   }
   session.scheduled = [];
   session.state = 'idle';
+  stopNoise(1.5);
   stopKeepAlive();
   releaseWakeLock();
   buildTimeline();
@@ -507,6 +637,7 @@ function stop() {
 
 function finish() {
   session.state = 'done';
+  stopNoise(8); // fade out slowly under the closing bell
   releaseWakeLock();
   // let the closing bell ring out before dropping the keep-alive
   const last = session.scheduled[session.scheduled.length - 1];
@@ -660,7 +791,8 @@ function buildSettingsUI() {
   });
   ui.settle.checked = settings.settle;
   ui.volume.value = settings.volume;
-  if ($('bellStyles').children.length) refreshBellStyles();
+  $('noiseChk').checked = settings.noise;
+  refreshChoices();
 }
 
 function onSettingsChanged() {
@@ -678,20 +810,29 @@ ui.volume.addEventListener('input', () => {
 });
 ui.volume.addEventListener('change', saveSettings);
 
-Object.entries(BELL_SETS).forEach(([key, set]) => {
-  const b = document.createElement('button');
-  b.textContent = set.label;
-  b.dataset.set = key;
-  b.addEventListener('click', () => {
-    settings.bellSet = key;
-    saveSettings();
-    refreshBellStyles();
-    ensureAudio(); ringBell('stage1', ctx.currentTime + 0.05); // preview
-  });
-  $('bellStyles').appendChild(b);
+/** A selectable row with a ▶ preview button. */
+function addChoice(container, key, item, onPick, onPreview) {
+  const row = document.createElement('div');
+  row.className = 'choice';
+  row.innerHTML = `<button class="pick" data-key="${key}">${item.label}<small>${item.desc}</small></button>
+    <button class="preview" aria-label="Preview ${item.label}">▶</button>`;
+  row.querySelector('.pick').addEventListener('click', onPick);
+  row.querySelector('.preview').addEventListener('click', onPreview);
+  container.appendChild(row);
+}
+Object.entries(BELL_SETS).forEach(([key, set]) => addChoice($('bellStyles'), key, set,
+  () => { settings.bellSet = key; saveSettings(); refreshChoices(); },
+  () => previewChime(key)));
+Object.entries(NOISE_TYPES).forEach(([key, n]) => addChoice($('noiseTypes'), key, n,
+  () => { settings.noiseType = key; saveSettings(); refreshChoices(); },
+  () => previewNoise(key)));
+$('noiseChk').addEventListener('change', () => {
+  settings.noise = $('noiseChk').checked; saveSettings(); refreshChoices();
 });
-function refreshBellStyles() {
-  for (const b of $('bellStyles').children) b.classList.toggle('selected', b.dataset.set === settings.bellSet);
+function refreshChoices() {
+  for (const b of $('bellStyles').querySelectorAll('.pick')) b.classList.toggle('selected', b.dataset.key === settings.bellSet);
+  for (const b of $('noiseTypes').querySelectorAll('.pick')) b.classList.toggle('selected', b.dataset.key === settings.noiseType);
+  $('noiseTypes').classList.toggle('off', !settings.noise);
 }
 
 Object.entries(BELL_LABELS).forEach(([key, label]) => {
@@ -708,7 +849,7 @@ $('resetBtn').addEventListener('click', () => {
   onSettingsChanged();
 });
 ui.settingsBtn.addEventListener('click', () => { ui.settings.hidden = false; });
-$('closeSettings').addEventListener('click', () => { ui.settings.hidden = true; });
+$('closeSettings').addEventListener('click', () => { ui.settings.hidden = true; if (session.state !== 'running') stopNoise(1); });
 
 buildSettingsUI();
 onSettingsChanged();
