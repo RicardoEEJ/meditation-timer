@@ -141,6 +141,10 @@
       <input type="checkbox" id="noiseChk">
     </div>
     <div class="choices" id="noiseTypes" style="margin-top:.75rem"></div>
+    <div class="row choices" id="noiseVolumeRow" style="flex-direction:row; border-bottom:0">
+      <label for="noiseVolume" style="flex:0 0 auto">Noise volume</label>
+      <input type="range" id="noiseVolume" min="0" max="1" step="0.01">
+    </div>
 
     <h3>Test bells</h3>
     <div class="bells" id="testBells"></div>
@@ -302,6 +306,8 @@ const NOISE_TYPES = {
 };
 const NOISE_FADE_IN = 4;     // seconds
 const NOISE_FADE_OUT = 4;
+// Noise volume slider (0–1) → multiplier on the type's gain. Default 0.7 ≈ ×1 (original level), max ×2.
+const noiseVolumeToGain = v => 2 * v * v;
 
 /* ========================== Session structure =========================== */
 const STAGES = [
@@ -318,7 +324,7 @@ const KEEP_ALIVE = true;     // inaudible tone that discourages the browser from
 const STORE_KEY = 'meditation-timer-v1';
 const DEFAULTS = {
   minutes: STAGES.map(s => s.defaultMin), settle: true, volume: 0.5,
-  bellSet: 'bowl', noise: false, noiseType: 'pink',
+  bellSet: 'bowl', noise: false, noiseType: 'pink', noiseVolume: 0.7,
 };
 
 function loadSettings() {
@@ -332,6 +338,7 @@ function loadSettings() {
         bellSet: (() => { const k = LEGACY_BELL_SETS[s.bellSet] || s.bellSet; return k in BELL_SETS ? k : DEFAULTS.bellSet; })(),
         noise: s.noise === true,
         noiseType: s.noiseType in NOISE_TYPES ? s.noiseType : DEFAULTS.noiseType,
+        noiseVolume: Number.isFinite(+s.noiseVolume) ? Math.min(1, Math.max(0, +s.noiseVolume)) : DEFAULTS.noiseVolume,
       };
     }
   } catch (e) { /* ignore corrupt storage */ }
@@ -343,7 +350,7 @@ function saveSettings() {
 let settings = loadSettings();
 
 /* ============================= Audio engine ============================= */
-let ctx = null, master = null, noiseBuf = null, keepAlive = null, resuming = false;
+let ctx = null, master = null, noiseBus = null, noiseBuf = null, keepAlive = null, resuming = false;
 
 const volumeToGain = v => v * v; // perceptual curve
 
@@ -357,6 +364,9 @@ function ensureAudio() {
     master = ctx.createGain();
     master.gain.value = volumeToGain(settings.volume);
     master.connect(limiter).connect(ctx.destination);
+    noiseBus = ctx.createGain();   // background noise's own volume, under the master volume
+    noiseBus.gain.value = noiseVolumeToGain(settings.noiseVolume);
+    noiseBus.connect(master);
 
     noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
     const d = noiseBuf.getChannelData(0);
@@ -496,13 +506,13 @@ function startNoise(type, fadeIn = NOISE_FADE_IN) {
   const g = ctx.createGain();
   g.gain.setValueAtTime(0, now);
   g.gain.linearRampToValueAtTime(NOISE_TYPES[type].gain, now + fadeIn);
-  src.connect(g).connect(master);
+  src.connect(g).connect(noiseBus);
   src.start(now);
   noisePlayer = { src, g };
 }
 
 function stopNoise(fade = NOISE_FADE_OUT) {
-  clearTimeout(noisePreviewTimer);
+  clearTimeout(noisePreviewTimer); noisePreviewTimer = null;
   if (!noisePlayer || !ctx) return;
   const { src, g } = noisePlayer, now = ctx.currentTime;
   noisePlayer = null;
@@ -795,6 +805,7 @@ function buildSettingsUI() {
   ui.settle.checked = settings.settle;
   ui.volume.value = settings.volume;
   $('noiseChk').checked = settings.noise;
+  $('noiseVolume').value = settings.noiseVolume;
   refreshChoices();
 }
 
@@ -812,6 +823,19 @@ ui.volume.addEventListener('input', () => {
   if (master) master.gain.setTargetAtTime(volumeToGain(settings.volume), ctx.currentTime, 0.05);
 });
 ui.volume.addEventListener('change', saveSettings);
+
+function applyNoiseVolume() {
+  if (noiseBus) noiseBus.gain.setTargetAtTime(noiseVolumeToGain(settings.noiseVolume), ctx.currentTime, 0.05);
+}
+$('noiseVolume').addEventListener('input', () => {
+  settings.noiseVolume = +$('noiseVolume').value;
+  ensureAudio();
+  applyNoiseVolume();
+  // Let you hear the level while dragging: play a preview if nothing is playing, or keep the current preview going.
+  if (!noisePlayer) previewNoise(settings.noiseType);
+  else if (noisePreviewTimer) { clearTimeout(noisePreviewTimer); noisePreviewTimer = setTimeout(() => stopNoise(1.5), 2500); }
+});
+$('noiseVolume').addEventListener('change', saveSettings);
 
 /** A selectable row with a ▶ preview button. */
 function addChoice(container, key, item, onPick, onPreview) {
@@ -836,6 +860,7 @@ function refreshChoices() {
   for (const b of $('bellStyles').querySelectorAll('.pick')) b.classList.toggle('selected', b.dataset.key === settings.bellSet);
   for (const b of $('noiseTypes').querySelectorAll('.pick')) b.classList.toggle('selected', b.dataset.key === settings.noiseType);
   $('noiseTypes').classList.toggle('off', !settings.noise);
+  $('noiseVolumeRow').classList.toggle('off', !settings.noise);
 }
 
 Object.entries(BELL_LABELS).forEach(([key, label]) => {
@@ -848,6 +873,7 @@ Object.entries(BELL_LABELS).forEach(([key, label]) => {
 $('resetBtn').addEventListener('click', () => {
   settings = structuredClone(DEFAULTS);
   if (master) master.gain.setTargetAtTime(volumeToGain(settings.volume), ctx.currentTime, 0.05);
+  applyNoiseVolume();
   buildSettingsUI();
   onSettingsChanged();
 });
