@@ -290,11 +290,31 @@ const CLOSING_SOUND = {
   ],
 };
 
+/* Recorded Tibetan bell (a real bell struck with a wooden stick, note B).
+   Source: "Bright Tibetan Bell Ding B Note - cleaner" by steaq, Freesound
+   https://freesound.org/people/steaq/sounds/346328/ — CC0 (public domain).
+
+   A recorded set plays an audio file instead of synthesizing one:
+     rate     playback speed; also sets the pitch (1 = as recorded, 0.89 = a
+              whole tone lower, 0.79 = a major third lower). Slower also rings longer.
+     gain     loudness of this bell (0–1)
+     strikes / strikeGap / repeatVelocity   as for the synthesized bells
+   Each stage is a step higher than the last, ending at the recording's own pitch.
+   A recorded set can have its own `closing` bell. */
+const TIBETAN_BELLS = {
+  stage1:  { rate: 0.794, gain: 0.30, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 }, // G
+  stage2:  { rate: 0.891, gain: 0.29, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 }, // A
+  stage3:  { rate: 1.000, gain: 0.28, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 }, // B
+  closing: { rate: 0.749, gain: 0.30, strikes: 3, strikeGap: 5, repeatVelocity: 0.7 }, // F#
+};
+
 /* Chime styles you can pick in Settings. Add your own here. */
 const BELL_SETS = {
-  rin:  { label: 'Small rin bell', desc: 'Light and high, like a small temple bell', bells: RIN_BELLS },
-  bowl: { label: 'Singing bowl',   desc: 'Warm and mid-pitched, with a slow shimmer', bells: BOWL_BELLS },
-  deep: { label: 'Deep bowl',      desc: 'Low and soft, almost felt more than heard', bells: DEEP_BELLS },
+  rin:     { label: 'Small rin bell', desc: 'Light and high, like a small temple bell', bells: RIN_BELLS },
+  bowl:    { label: 'Singing bowl',   desc: 'Warm and mid-pitched, with a slow shimmer', bells: BOWL_BELLS },
+  deep:    { label: 'Deep bowl',      desc: 'Low and soft, almost felt more than heard', bells: DEEP_BELLS },
+  tibetan: { label: 'Tibetan bell',   desc: 'A real bell, recorded: clear and bright', bells: TIBETAN_BELLS,
+             sample: 'sounds/tibetan-bell.wav', fallback: 'rin' },
 };
 const LEGACY_BELL_SETS = { temple: 'rin' }; // keys saved by older versions
 
@@ -431,14 +451,61 @@ function strikeBowl(cfg, t, velocity, bus, sources) {
   return end;
 }
 
+/* Recorded bells: decoded audio files, loaded once. */
+const sampleBuffers = {};   // url → AudioBuffer
+const sampleLoads = {};     // url → Promise (so each file is fetched once)
+
+function loadSample(url) {
+  if (!sampleLoads[url]) {
+    sampleLoads[url] = fetch(url)
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .then(data => new Promise((ok, fail) => ctx.decodeAudioData(data, ok, fail)))
+      .then(buf => { sampleBuffers[url] = buf; return buf; })
+      .catch(e => { delete sampleLoads[url]; throw e; }); // allow a retry later
+  }
+  return sampleLoads[url];
+}
+
+/** Start loading the chosen set's recording; when it arrives, swap it into a running session. */
+function prepareBellSet(setKey = settings.bellSet) {
+  const set = BELL_SETS[setKey];
+  if (!ctx || !set || !set.sample || sampleBuffers[set.sample]) return Promise.resolve();
+  return loadSample(set.sample)
+    .then(() => { if (session.state === 'running' && settings.bellSet === setKey) scheduleBells(); })
+    .catch(() => {}); // e.g. opened as a file:// page — the fallback set plays instead
+}
+
+/** Which set actually plays: a recorded set uses its fallback until its file has loaded. */
+function playableSet(setKey = settings.bellSet) {
+  let set = BELL_SETS[setKey] || BELL_SETS[DEFAULTS.bellSet];
+  if (set.sample && !sampleBuffers[set.sample]) set = BELL_SETS[set.fallback] || BELL_SETS[DEFAULTS.bellSet];
+  return set;
+}
+
 function bellConfig(key, setKey = settings.bellSet) {
-  if (key === CLOSING_BELL) return CLOSING_SOUND;
-  return (BELL_SETS[setKey] || BELL_SETS[DEFAULTS.bellSet]).bells[key];
+  const set = playableSet(setKey);
+  if (key === CLOSING_BELL) return (set.sample && set.bells.closing) || CLOSING_SOUND;
+  return set.bells[key];
+}
+
+/** Play one strike of a recorded bell at audio time t. Returns end time. */
+function strikeSample(buf, cfg, t, velocity, bus, sources) {
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = cfg.rate || 1;
+  const g = ctx.createGain();
+  g.gain.value = velocity;
+  src.connect(g).connect(bus);
+  src.start(t);
+  sources.push(src);
+  return t + buf.duration / (cfg.rate || 1);
 }
 
 /** Ring a bell (possibly several strikes) at audio time `when`. */
 function ringBell(key, when, setKey) {
+  const set = playableSet(setKey);
   const cfg = bellConfig(key, setKey);
+  const buf = set.sample && cfg !== CLOSING_SOUND ? sampleBuffers[set.sample] : null;
   const bus = ctx.createGain();
   bus.gain.value = cfg.gain;
   bus.connect(master);
@@ -446,7 +513,9 @@ function ringBell(key, when, setKey) {
   let end = when;
   for (let s = 0; s < cfg.strikes; s++) {
     const vel = s === 0 ? 1 : cfg.repeatVelocity;
-    end = Math.max(end, strikeBowl(cfg, when + s * cfg.strikeGap, vel, bus, sources));
+    const t = when + s * cfg.strikeGap;
+    end = Math.max(end, buf ? strikeSample(buf, cfg, t, vel, bus, sources)
+                            : strikeBowl(cfg, t, vel, bus, sources));
   }
   return { bus, sources, when, end };
 }
@@ -531,12 +600,17 @@ function previewNoise(type) {
   noisePreviewTimer = setTimeout(() => stopNoise(1.5), 4000);
 }
 
-let chimePreview = null;
-function previewChime(setKey) {
+let chimePreview = null, previewToken = 0;
+/** Ring a bell now, for previews and test buttons (waits for a recorded bell to load first). */
+function ringNow(key, setKey = settings.bellSet) {
   ensureAudio();
   if (chimePreview) silenceBell(chimePreview, 0.3);
-  chimePreview = ringBell('stage1', ctx.currentTime + 0.05, setKey);
+  const token = ++previewToken;
+  prepareBellSet(setKey).then(() => {
+    if (token === previewToken) chimePreview = ringBell(key, ctx.currentTime + 0.05, setKey);
+  });
 }
+function previewChime(setKey) { ringNow('stage1', setKey); }
 
 /* ============================ Session engine ============================ */
 /*
@@ -611,6 +685,7 @@ function start() {
   session.pausedElapsed = 0;
   startKeepAlive();
   scheduleBells();
+  prepareBellSet();
   sessionNoiseOn();
   acquireWakeLock();
   render();
@@ -630,6 +705,7 @@ function resume() {
   session.state = 'running';
   startKeepAlive();
   scheduleBells();
+  prepareBellSet();
   sessionNoiseOn();
   acquireWakeLock();
   render();
@@ -848,7 +924,7 @@ function addChoice(container, key, item, onPick, onPreview) {
   container.appendChild(row);
 }
 Object.entries(BELL_SETS).forEach(([key, set]) => addChoice($('bellStyles'), key, set,
-  () => { settings.bellSet = key; saveSettings(); refreshChoices(); },
+  () => { settings.bellSet = key; saveSettings(); refreshChoices(); prepareBellSet(); },
   () => previewChime(key)));
 Object.entries(NOISE_TYPES).forEach(([key, n]) => addChoice($('noiseTypes'), key, n,
   () => { settings.noiseType = key; saveSettings(); refreshChoices(); },
@@ -866,7 +942,7 @@ function refreshChoices() {
 Object.entries(BELL_LABELS).forEach(([key, label]) => {
   const b = document.createElement('button');
   b.textContent = label;
-  b.addEventListener('click', () => { ensureAudio(); ringBell(key, ctx.currentTime + 0.05); });
+  b.addEventListener('click', () => ringNow(key));
   ui.testBells.appendChild(b);
 });
 

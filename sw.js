@@ -1,7 +1,7 @@
 // Offline support: network-first, falling back to the cached copy.
 // Online you always get the latest version; offline the app still opens.
 // Bump CACHE when the list of files below changes.
-const CACHE = 'stillness-v1';
+const CACHE = 'stillness-v2';
 const FILES = [
   './',
   './index.html',
@@ -10,6 +10,7 @@ const FILES = [
   './icon-192.png',
   './icon-512.png',
   './apple-touch-icon.png',
+  './sounds/tibetan-bell.wav',
 ];
 
 self.addEventListener('install', event => {
