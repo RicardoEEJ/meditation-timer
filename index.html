@@ -94,6 +94,8 @@
   .choice .pick.selected { border-color: var(--accent); color: var(--fg-strong); }
   .choice .preview { width: 3.5rem; flex: none; font-size: .9rem; }
   .choice button:active { border-color: var(--accent); }
+  .bells button.playing, .choice .preview.playing { border-color: var(--accent); color: var(--fg-strong); }
+  .icon { display: inline-block; width: 1em; text-align: center; }
   #closeSettings { background: none; border: 1px solid var(--dim); border-radius: 2rem; padding: .5rem 1.2rem; font-size: 1rem; }
   .total { color: var(--fg-strong); }
 </style>
@@ -159,164 +161,96 @@
 
 /* ==========================================================================
    BELL SOUNDS — tweak these to taste.
-   Each bell is a synthesized singing bowl: a set of inharmonic partials
-   (overtones), each with its own loudness and decay time. Real bowls have
-   overtones at roughly 2.7×, 5.1×, 8.4× … the fundamental, and each partial
-   is really two very close frequencies, which produces the slow "wah-wah"
-   beating you hear as a bowl rings.
+   Every chime is a real recording from the sounds/ folder.
 
-     fundamental    base pitch in Hz (lower = deeper bowl)
-     gain           overall loudness of this bell (0–1)
-     attack         seconds to reach full volume after the strike
-     mallet         loudness of the soft "tok" of the striker (0 = none)
-     malletTone     centre frequency (Hz) of that striker noise
-     strikes        how many times the bowl is struck
+     sample         the audio file
+     rate           playback speed; also sets the pitch (1 = as recorded,
+                    0.89 = a whole tone lower, 1.12 = a whole tone higher).
+                    Slower also rings longer.
+     gain           loudness of this bell (0–1)
+     strikes        how many times it plays
      strikeGap      seconds between strikes
      repeatVelocity loudness of strikes after the first (relative)
-     partials[]     ratio  – frequency as a multiple of the fundamental
-                    gain   – loudness of this overtone
-                    decay  – seconds until it has faded to silence
-                    beat   – beating rate in Hz (0 = no beating)
+
+   Each stage is pitched one step higher than the last so you can tell them apart.
    ========================================================================== */
 const BELL_LABELS = {
   stage1: '1 · Breathing', stage2: '2 · Mind wandering', stage3: '3 · Body scan', closing: 'Closing',
 };
 
-/* All three styles share the same character: a slow, padded strike (no
-   bright "tok"), very few high overtones, and a long, gentle fade. Each stage
-   is pitched one step higher than the last so you can tell them apart. */
-
-/* Small rin bell: light and high, like a small temple bell. */
-const RIN_BELLS = {
-  stage1: {                       // C5
-    fundamental: 523, gain: 0.16, attack: 0.05, mallet: 0.006, malletTone: 350,
-    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
-    partials: [
-      { ratio: 1.00, gain: 1.00, decay: 14, beat: 0.3 },
-      { ratio: 2.71, gain: 0.12, decay: 6,  beat: 0.6 },
-      { ratio: 5.10, gain: 0.02, decay: 3,  beat: 0   },
-    ],
-  },
-  stage2: {                       // D5
-    fundamental: 587, gain: 0.15, attack: 0.05, mallet: 0.006, malletTone: 350,
-    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
-    partials: [
-      { ratio: 1.00, gain: 1.00, decay: 13, beat: 0.35 },
-      { ratio: 2.73, gain: 0.11, decay: 5.5, beat: 0.65 },
-      { ratio: 5.15, gain: 0.02, decay: 2.5, beat: 0   },
-    ],
-  },
-  stage3: {                       // E5
-    fundamental: 659, gain: 0.14, attack: 0.05, mallet: 0.006, malletTone: 350,
-    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
-    partials: [
-      { ratio: 1.00, gain: 1.00, decay: 12, beat: 0.3 },
-      { ratio: 2.70, gain: 0.10, decay: 5,  beat: 0.6 },
-    ],
-  },
-};
-
-/* Singing bowl: warm, mid-pitched, with a slow shimmer. */
-const BOWL_BELLS = {
-  stage1: {                       // C4
-    fundamental: 262, gain: 0.22, attack: 0.06, mallet: 0.006, malletTone: 300,
-    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
-    partials: [
-      { ratio: 1.00, gain: 1.00, decay: 18, beat: 0.5 },
-      { ratio: 2.72, gain: 0.25, decay: 10, beat: 0.9 },
-      { ratio: 5.20, gain: 0.05, decay: 5,  beat: 0   },
-    ],
-  },
-  stage2: {                       // D4
-    fundamental: 294, gain: 0.21, attack: 0.06, mallet: 0.006, malletTone: 300,
-    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
-    partials: [
-      { ratio: 1.00, gain: 1.00, decay: 17, beat: 0.55 },
-      { ratio: 2.74, gain: 0.24, decay: 9,  beat: 0.95 },
-      { ratio: 5.25, gain: 0.05, decay: 4.5, beat: 0  },
-    ],
-  },
-  stage3: {                       // E4
-    fundamental: 330, gain: 0.20, attack: 0.06, mallet: 0.006, malletTone: 300,
-    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
-    partials: [
-      { ratio: 1.00, gain: 1.00, decay: 16, beat: 0.45 },
-      { ratio: 2.70, gain: 0.22, decay: 8,  beat: 0.85 },
-      { ratio: 5.15, gain: 0.04, decay: 4,  beat: 0   },
-    ],
-  },
-};
-
-/* Deep bowl: low and soft, almost felt more than heard. */
-const DEEP_BELLS = {
-  stage1: {                       // C3
-    fundamental: 131, gain: 0.30, attack: 0.08, mallet: 0, malletTone: 250,
-    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
-    partials: [
-      { ratio: 1.00, gain: 1.00, decay: 20, beat: 0.35 },
-      { ratio: 2.71, gain: 0.40, decay: 13, beat: 0.7  },
-      { ratio: 5.15, gain: 0.08, decay: 6,  beat: 1.1  },
-    ],
-  },
-  stage2: {                       // D3
-    fundamental: 147, gain: 0.29, attack: 0.08, mallet: 0, malletTone: 250,
-    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
-    partials: [
-      { ratio: 1.00, gain: 1.00, decay: 19, beat: 0.4 },
-      { ratio: 2.73, gain: 0.38, decay: 12, beat: 0.75 },
-      { ratio: 5.20, gain: 0.07, decay: 5.5, beat: 1.2 },
-    ],
-  },
-  stage3: {                       // E3
-    fundamental: 165, gain: 0.28, attack: 0.08, mallet: 0, malletTone: 250,
-    strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
-    partials: [
-      { ratio: 1.00, gain: 1.00, decay: 18, beat: 0.35 },
-      { ratio: 2.70, gain: 0.36, decay: 11, beat: 0.7  },
-      { ratio: 5.10, gain: 0.06, decay: 5,  beat: 1.0  },
-    ],
-  },
-};
-
-/* "Session ended" sound: the same whichever style is picked. A G3 bowl,
-   struck softly three times, each strike quieter than the last. */
-const CLOSING_SOUND = {
-  fundamental: 196, gain: 0.22, attack: 0.04, mallet: 0.008, malletTone: 300,
-  strikes: 3, strikeGap: 5, repeatVelocity: 0.7,
-  partials: [
-    { ratio: 1.00, gain: 1.00, decay: 22, beat: 0.4 },
-    { ratio: 2.72, gain: 0.30, decay: 12, beat: 0.8 },
-    { ratio: 5.20, gain: 0.06, decay: 6,  beat: 0   },
-  ],
-};
-
-/* Recorded Tibetan bell (a real bell struck with a wooden stick, note B).
+/* Tibetan bell: a small bell struck with a wooden stick, note B.
    Source: "Bright Tibetan Bell Ding B Note - cleaner" by steaq, Freesound
-   https://freesound.org/people/steaq/sounds/346328/ — CC0 (public domain).
-
-   A recorded set plays an audio file instead of synthesizing one:
-     rate     playback speed; also sets the pitch (1 = as recorded, 0.89 = a
-              whole tone lower, 0.79 = a major third lower). Slower also rings longer.
-     gain     loudness of this bell (0–1)
-     strikes / strikeGap / repeatVelocity   as for the synthesized bells
-   Each stage is a step higher than the last, ending at the recording's own pitch.
-   A recorded set can have its own `closing` bell. */
+   https://freesound.org/people/steaq/sounds/346328/ — CC0 (public domain). */
 const TIBETAN_BELLS = {
-  stage1:  { rate: 0.794, gain: 0.30, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 }, // G
-  stage2:  { rate: 0.891, gain: 0.29, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 }, // A
-  stage3:  { rate: 1.000, gain: 0.28, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 }, // B
-  closing: { rate: 0.749, gain: 0.30, strikes: 3, strikeGap: 5, repeatVelocity: 0.7 }, // F#
+  stage1: { rate: 0.794, gain: 0.45, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 }, // G
+  stage2: { rate: 0.891, gain: 0.44, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 }, // A
+  stage3: { rate: 1.000, gain: 0.42, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 }, // B
 };
+
+/* Singing bowl (sounds/meditation-bowl.wav): a large Indian singing bowl, soft stick.
+   Source: "Singing Bowl - Soft Stick Meditative Hit" by Rimych, Freesound
+   https://freesound.org/people/Rimych/sounds/616335/ — CC0 (public domain). */
+const BOWL_BELLS = {
+  stage1: { rate: 0.891, gain: 0.16, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 },
+  stage2: { rate: 1.000, gain: 0.16, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 },
+  stage3: { rate: 1.122, gain: 0.15, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 },
+};
+
+/* Deep bowl (sounds/deep-bowl.wav): a Tibetan singing bowl, soft mallet.
+   Source: "Singing Bowl (Deep Sound).wav" by BuddhasSoundOfSilence, Freesound
+   https://freesound.org/people/BuddhasSoundOfSilence/sounds/521549/ — CC0 (public domain). */
+const DEEP_BELLS = {
+  stage1: { rate: 0.891, gain: 0.24, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 },
+  stage2: { rate: 1.000, gain: 0.24, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 },
+  stage3: { rate: 1.122, gain: 0.23, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 },
+};
+
+/* "Session ended" sound, the same whichever style is picked: one strike from the
+   closing-bells recording (1.8–6 s), struck three times like a person would —
+   each strike lands while the last is still ringing, slightly uneven, a little softer each time.
+   Source: "wind chimes birds squirrel.wav" by nixonvote, Freesound (a large tubular wind chime)
+   https://freesound.org/people/nixonvote/sounds/516561/ — CC0 (public domain).
+   strikeGap / repeatVelocity can be lists: one value per strike after the first. */
+const CLOSING_SOUND = {
+  sample: 'sounds/closing-bell.wav', rate: 1, gain: 0.28, strikes: 3,
+  strikeGap: [4.0, 4.6], repeatVelocity: [0.8, 0.65],
+  attack: 0.15,   // seconds each strike takes to swell in: softens the chime's sharp "tink"
+  tone: 3500,     // softens the brightness: highest frequencies kept, in Hz (lower = darker)
+  reverb: 0.35,   // amount of soft room echo, so each strike rings out instead of stopping (0 = none)
+};
+/* The closing bell takes on the character of the chosen style: each style can
+   override any of the values above in its `closing`. */
 
 /* Chime styles you can pick in Settings. Add your own here. */
 const BELL_SETS = {
-  rin:     { label: 'Small rin bell', desc: 'Light and high, like a small temple bell', bells: RIN_BELLS },
-  bowl:    { label: 'Singing bowl',   desc: 'Warm and mid-pitched, with a slow shimmer', bells: BOWL_BELLS },
-  deep:    { label: 'Deep bowl',      desc: 'Low and soft, almost felt more than heard', bells: DEEP_BELLS },
-  tibetan: { label: 'Tibetan bell',   desc: 'A real bell, recorded: clear and bright', bells: TIBETAN_BELLS,
-             sample: 'sounds/tibetan-bell.wav', fallback: 'rin' },
+  tibetan: { label: 'Tibetan bell', desc: 'Small and bright, struck with a wooden stick',
+             sample: 'sounds/tibetan-bell.wav', bells: TIBETAN_BELLS,
+             closing: { rate: 1.00, tone: 5000, reverb: 0.30 } },               // bright, as recorded
+  bowl:    { label: 'Singing bowl', desc: 'Warm and mid-pitched, with a slow shimmer',
+             sample: 'sounds/meditation-bowl.wav', bells: BOWL_BELLS,
+             closing: { rate: 0.94, tone: 2800, reverb: 0.35 } },               // a semitone lower, warmer
+  deep:    { label: 'Deep bowl',    desc: 'Low and long, almost felt more than heard',
+             sample: 'sounds/deep-bowl.wav', bells: DEEP_BELLS,
+             closing: { rate: 0.84, tone: 1600, reverb: 0.45, gain: 0.32 } },   // a minor third lower, dark
 };
-const LEGACY_BELL_SETS = { temple: 'rin' }; // keys saved by older versions
+
+/* Emergency fallback, never shown in Settings: a simple synthesized bowl, used only
+   if a recording can't be loaded (e.g. the page was opened as a file, or the
+   file hasn't downloaded yet), so a bell is never silently missed.
+     fundamental  base pitch in Hz;  attack  seconds to full volume;
+     partials[]   overtones: ratio × fundamental, gain, decay (s), beat (Hz of slow "wah-wah") */
+const FALLBACK_BELLS = {
+  stage1: { fundamental: 262, gain: 0.22, attack: 0.06, strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
+            partials: [{ ratio: 1, gain: 1, decay: 18, beat: 0.5 }, { ratio: 2.72, gain: 0.25, decay: 10, beat: 0.9 }] },
+  stage2: { fundamental: 294, gain: 0.21, attack: 0.06, strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
+            partials: [{ ratio: 1, gain: 1, decay: 17, beat: 0.55 }, { ratio: 2.74, gain: 0.24, decay: 9, beat: 0.95 }] },
+  stage3: { fundamental: 330, gain: 0.20, attack: 0.06, strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
+            partials: [{ ratio: 1, gain: 1, decay: 16, beat: 0.45 }, { ratio: 2.70, gain: 0.22, decay: 8, beat: 0.85 }] },
+  closing: { fundamental: 196, gain: 0.22, attack: 0.04, strikes: 3, strikeGap: 5, repeatVelocity: 0.7,
+            partials: [{ ratio: 1, gain: 1, decay: 22, beat: 0.4 }, { ratio: 2.72, gain: 0.30, decay: 12, beat: 0.8 }] },
+};
+// Keys saved by older versions → their replacement.
+const LEGACY_BELL_SETS = { temple: 'tibetan', rin: 'tibetan' };
 
 /* Background noise. `gain` sets each type's level under the chimes. */
 const NOISE_TYPES = {
@@ -451,41 +385,83 @@ function strikeBowl(cfg, t, velocity, bus, sources) {
   return end;
 }
 
-/* Recorded bells: decoded audio files, loaded once. */
-const sampleBuffers = {};   // url → AudioBuffer
-const sampleLoads = {};     // url → Promise (so each file is fetched once)
+/* Soft room echo, made once: a few seconds of gently darkening, fading noise
+   that the convolver blends with the sound, like the ring of a quiet hall. */
+const REVERB_SECONDS = 3.5;
+let reverbNode = null;
+function roomReverb() {
+  if (reverbNode) return reverbNode;
+  const sr = ctx.sampleRate, n = Math.floor(sr * REVERB_SECONDS);
+  const ir = ctx.createBuffer(2, n, sr);
+  for (let c = 0; c < 2; c++) {
+    const d = ir.getChannelData(c);
+    let lp = 0;
+    for (let i = 0; i < n; i++) {
+      const x = i / n;
+      const k = 0.5 - 0.42 * x;          // the echo gets darker as it fades
+      lp += k * ((Math.random() * 2 - 1) - lp);
+      d[i] = lp * Math.exp(-7 * x) * Math.min(1, i / (sr * 0.02));   // ~-60 dB by the end, soft 20 ms onset
+    }
+  }
+  reverbNode = ctx.createConvolver();
+  reverbNode.buffer = ir;              // normalized by the convolver
+  reverbNode.connect(master);
+  return reverbNode;
+}
+
+/* Recorded bells: each file is downloaded once (starting at page load) and
+   decoded once audio is unlocked by the first tap. */
+const sampleData = {};      // url → Promise<ArrayBuffer>
+const sampleLoads = {};     // url → Promise<AudioBuffer>
+const sampleBuffers = {};   // url → AudioBuffer, once ready
+
+function fetchSample(url) {
+  if (!sampleData[url]) {
+    sampleData[url] = fetch(url)
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .catch(e => { delete sampleData[url]; throw e; }); // allow a retry later
+  }
+  return sampleData[url];
+}
 
 function loadSample(url) {
   if (!sampleLoads[url]) {
-    sampleLoads[url] = fetch(url)
-      .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
-      .then(data => new Promise((ok, fail) => ctx.decodeAudioData(data, ok, fail)))
-      .then(buf => { sampleBuffers[url] = buf; return buf; })
-      .catch(e => { delete sampleLoads[url]; throw e; }); // allow a retry later
+    sampleLoads[url] = fetchSample(url)
+      .then(data => new Promise((ok, fail) => ctx.decodeAudioData(data.slice(0), ok, fail)))
+      .then(buf => (sampleBuffers[url] = buf))
+      .catch(e => { delete sampleLoads[url]; throw e; });
   }
   return sampleLoads[url];
 }
 
-/** Start loading the chosen set's recording; when it arrives, swap it into a running session. */
+/** The recordings a chime style needs: its own file plus the closing bell. */
+function setSamples(setKey = settings.bellSet) {
+  const set = BELL_SETS[setKey] || BELL_SETS[DEFAULTS.bellSet];
+  return [set.sample, CLOSING_SOUND.sample];
+}
+
+/** Download a style's recordings ahead of time (no audio needed yet). */
+function prefetchBellSet(setKey = settings.bellSet) {
+  if (location.protocol === 'file:') return;
+  for (const url of setSamples(setKey)) fetchSample(url).catch(() => {});
+}
+
+/** Decode a style's recordings; when they arrive, swap them into a running session. */
 function prepareBellSet(setKey = settings.bellSet) {
-  const set = BELL_SETS[setKey];
-  if (!ctx || !set || !set.sample || sampleBuffers[set.sample]) return Promise.resolve();
-  return loadSample(set.sample)
-    .then(() => { if (session.state === 'running' && settings.bellSet === setKey) scheduleBells(); })
-    .catch(() => {}); // e.g. opened as a file:// page — the fallback set plays instead
+  const missing = setSamples(setKey).filter(url => !sampleBuffers[url]);
+  if (!ctx || !missing.length) return Promise.resolve();
+  return Promise.allSettled(missing.map(loadSample)).then(() => {
+    if (session.state === 'running' && settings.bellSet === setKey) scheduleBells();
+  });
 }
 
-/** Which set actually plays: a recorded set uses its fallback until its file has loaded. */
-function playableSet(setKey = settings.bellSet) {
-  let set = BELL_SETS[setKey] || BELL_SETS[DEFAULTS.bellSet];
-  if (set.sample && !sampleBuffers[set.sample]) set = BELL_SETS[set.fallback] || BELL_SETS[DEFAULTS.bellSet];
-  return set;
-}
-
-function bellConfig(key, setKey = settings.bellSet) {
-  const set = playableSet(setKey);
-  if (key === CLOSING_BELL) return (set.sample && set.bells.closing) || CLOSING_SOUND;
-  return set.bells[key];
+/** What actually plays for a bell: the recording, or the synthesized fallback until it has loaded. */
+function bellSound(key, setKey = settings.bellSet) {
+  const set = BELL_SETS[setKey] || BELL_SETS[DEFAULTS.bellSet];
+  const cfg = key === CLOSING_BELL ? { ...CLOSING_SOUND, ...set.closing } : set.bells[key];
+  const url = key === CLOSING_BELL ? CLOSING_SOUND.sample : set.sample;
+  const buf = sampleBuffers[url];
+  return buf ? { cfg, buf } : { cfg: FALLBACK_BELLS[key], buf: null };
 }
 
 /** Play one strike of a recorded bell at audio time t. Returns end time. */
@@ -494,7 +470,10 @@ function strikeSample(buf, cfg, t, velocity, bus, sources) {
   src.buffer = buf;
   src.playbackRate.value = cfg.rate || 1;
   const g = ctx.createGain();
-  g.gain.value = velocity;
+  if (cfg.attack > 0) {                // swell in rather than starting at full volume
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(velocity, t + cfg.attack);
+  } else g.gain.value = velocity;
   src.connect(g).connect(bus);
   src.start(t);
   sources.push(src);
@@ -503,20 +482,32 @@ function strikeSample(buf, cfg, t, velocity, bus, sources) {
 
 /** Ring a bell (possibly several strikes) at audio time `when`. */
 function ringBell(key, when, setKey) {
-  const set = playableSet(setKey);
-  const cfg = bellConfig(key, setKey);
-  const buf = set.sample && cfg !== CLOSING_SOUND ? sampleBuffers[set.sample] : null;
+  const { cfg, buf } = bellSound(key, setKey);
   const bus = ctx.createGain();
   bus.gain.value = cfg.gain;
-  bus.connect(master);
+  let out = bus;
+  if (cfg.tone) {                      // gentle low-pass: rounds off the brightest overtones
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = cfg.tone; lp.Q.value = 0.5;
+    out = bus.connect(lp);
+  }
+  out.connect(master);
+  if (cfg.reverb > 0) {                // a little room echo so the strikes ring out
+    const send = ctx.createGain();
+    send.gain.value = cfg.reverb;
+    out.connect(send).connect(roomReverb());
+  }
   const sources = [];
-  let end = when;
+  // strikeGap / repeatVelocity: a single number, or a list with one value per strike after the first
+  const nth = (v, i) => Array.isArray(v) ? v[Math.min(i, v.length - 1)] : v;
+  let end = when, t = when;
   for (let s = 0; s < cfg.strikes; s++) {
-    const vel = s === 0 ? 1 : cfg.repeatVelocity;
-    const t = when + s * cfg.strikeGap;
+    if (s > 0) t += nth(cfg.strikeGap, s - 1);
+    const vel = s === 0 ? 1 : nth(cfg.repeatVelocity, s - 1);
     end = Math.max(end, buf ? strikeSample(buf, cfg, t, vel, bus, sources)
                             : strikeBowl(cfg, t, vel, bus, sources));
   }
+  if (cfg.reverb > 0) end += REVERB_SECONDS;   // the echo keeps ringing after the sound ends
   return { bus, sources, when, end };
 }
 
@@ -582,6 +573,7 @@ function startNoise(type, fadeIn = NOISE_FADE_IN) {
 
 function stopNoise(fade = NOISE_FADE_OUT) {
   clearTimeout(noisePreviewTimer); noisePreviewTimer = null;
+  if (noisePreviewBtn) { showPlaying(noisePreviewBtn, false); noisePreviewBtn = null; }
   if (!noisePlayer || !ctx) return;
   const { src, g } = noisePlayer, now = ctx.currentTime;
   noisePlayer = null;
@@ -593,24 +585,55 @@ function stopNoise(fade = NOISE_FADE_OUT) {
 
 function sessionNoiseOn() { if (settings.noise) startNoise(settings.noiseType); }
 
-let noisePreviewTimer = null;
-function previewNoise(type) {
+/* Noise previews. From a ▶ button: plays until tapped again (or Settings is closed).
+   From dragging the volume slider: plays briefly, then fades out by itself. */
+let noisePreviewTimer = null, noisePreviewBtn = null;
+function previewNoise(type, btn = null) {
   ensureAudio();
-  startNoise(type, 0.6);
-  noisePreviewTimer = setTimeout(() => stopNoise(1.5), 4000);
+  startNoise(type, 0.6);               // also stops any noise already playing
+  if (btn) { noisePreviewBtn = btn; showPlaying(btn, true); }
+  else noisePreviewTimer = setTimeout(() => stopNoise(1.5), 4000);
+}
+function toggleNoisePreview(btn, type) {
+  if (noisePreviewBtn === btn) stopNoise(0.8);
+  else previewNoise(type, btn);
 }
 
-let chimePreview = null, previewToken = 0;
-/** Ring a bell now, for previews and test buttons (waits for a recorded bell to load first). */
-function ringNow(key, setKey = settings.bellSet) {
+/* Bell previews (chime ▶ buttons and Test bells): one at a time, and each
+   button toggles — tap to play, tap again to stop. */
+let preview = null, previewToken = 0;   // preview: { btn, bell, timer }
+
+function showPlaying(btn, on) {
+  btn.classList.toggle('playing', on);
+  const icon = btn.querySelector('.icon');
+  if (icon) icon.textContent = on ? '■' : '▶';
+  btn.setAttribute('aria-pressed', on);
+}
+
+function stopPreview(fade = 0.3) {
+  previewToken++;                      // cancels a preview still waiting for its file
+  if (!preview) return;
+  if (preview.bell) silenceBell(preview.bell, fade);
+  clearTimeout(preview.timer);
+  showPlaying(preview.btn, false);
+  preview = null;
+}
+
+function togglePreview(btn, key, setKey = settings.bellSet) {
+  const wasPlaying = preview && preview.btn === btn;
+  stopPreview();
+  if (wasPlaying) return;
   ensureAudio();
-  if (chimePreview) silenceBell(chimePreview, 0.3);
-  const token = ++previewToken;
+  const token = previewToken, p = preview = { btn, bell: null, timer: null };
+  showPlaying(btn, true);
   prepareBellSet(setKey).then(() => {
-    if (token === previewToken) chimePreview = ringBell(key, ctx.currentTime + 0.05, setKey);
+    if (token !== previewToken) return;
+    p.bell = ringBell(key, ctx.currentTime + 0.05, setKey);
+    // turn the button back to ▶ when the bell has rung out
+    p.timer = setTimeout(() => { if (preview === p) { showPlaying(btn, false); preview = null; } },
+                         (p.bell.end - ctx.currentTime) * 1000);
   });
 }
-function previewChime(setKey) { ringNow('stage1', setKey); }
 
 /* ============================ Session engine ============================ */
 /*
@@ -918,17 +941,17 @@ function addChoice(container, key, item, onPick, onPreview) {
   const row = document.createElement('div');
   row.className = 'choice';
   row.innerHTML = `<button class="pick" data-key="${key}">${item.label}<small>${item.desc}</small></button>
-    <button class="preview" aria-label="Preview ${item.label}">▶</button>`;
+    <button class="preview" aria-label="Preview ${item.label}"><span class="icon">▶</span></button>`;
   row.querySelector('.pick').addEventListener('click', onPick);
-  row.querySelector('.preview').addEventListener('click', onPreview);
+  row.querySelector('.preview').addEventListener('click', e => onPreview(e.currentTarget));
   container.appendChild(row);
 }
 Object.entries(BELL_SETS).forEach(([key, set]) => addChoice($('bellStyles'), key, set,
-  () => { settings.bellSet = key; saveSettings(); refreshChoices(); prepareBellSet(); },
-  () => previewChime(key)));
+  () => { settings.bellSet = key; saveSettings(); refreshChoices(); prefetchBellSet(); prepareBellSet(); },
+  btn => togglePreview(btn, 'stage1', key)));
 Object.entries(NOISE_TYPES).forEach(([key, n]) => addChoice($('noiseTypes'), key, n,
   () => { settings.noiseType = key; saveSettings(); refreshChoices(); },
-  () => previewNoise(key)));
+  btn => toggleNoisePreview(btn, key)));
 $('noiseChk').addEventListener('change', () => {
   settings.noise = $('noiseChk').checked; saveSettings(); refreshChoices();
 });
@@ -941,8 +964,8 @@ function refreshChoices() {
 
 Object.entries(BELL_LABELS).forEach(([key, label]) => {
   const b = document.createElement('button');
-  b.textContent = label;
-  b.addEventListener('click', () => ringNow(key));
+  b.innerHTML = `<span class="icon">▶</span> ${label}`;
+  b.addEventListener('click', () => togglePreview(b, key));
   ui.testBells.appendChild(b);
 });
 
@@ -954,10 +977,15 @@ $('resetBtn').addEventListener('click', () => {
   onSettingsChanged();
 });
 ui.settingsBtn.addEventListener('click', () => { ui.settings.hidden = false; });
-$('closeSettings').addEventListener('click', () => { ui.settings.hidden = true; if (session.state !== 'running') stopNoise(1); });
+$('closeSettings').addEventListener('click', () => {
+  ui.settings.hidden = true;
+  stopPreview(1);
+  if (session.state !== 'running') stopNoise(1);
+});
 
 buildSettingsUI();
 onSettingsChanged();
+prefetchBellSet();
 
 /* ========================= Offline support (PWA) ======================== */
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
