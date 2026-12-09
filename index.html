@@ -13,118 +13,405 @@
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <style>
   :root {
+    color-scheme: dark;
     --bg: #000;
-    --fg: #8d8d99;
-    --fg-strong: #c4c4cc;
-    --dim: #3a3a44;
-    --line: #1c1c22;
+    --fg: #9696a2;           /* body text */
+    --fg-strong: #cdcdd5;    /* headings and values */
+    --muted: #686874;        /* secondary text: dim, but still readable */
+    --dim: #3a3a44;          /* decoration only */
+    --line: rgba(255,255,255,.07);
+    --line-strong: rgba(255,255,255,.12);
+    --card: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.015));
     --accent: #b8955a;
+    --accent-hi: #dcc08e;
+    --accent-soft: rgba(184,149,90,.13);
+    --danger: #d08a78;
+    --danger-line: #8a4a3a;
+    --radius: 1rem;
+    --ease: cubic-bezier(.22,.61,.36,1);
   }
   * { box-sizing: border-box; }
   html, body {
     margin: 0; background: var(--bg); color: var(--fg);
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
     -webkit-tap-highlight-color: transparent;
   }
   body { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
   button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+  :focus-visible { outline: 2px solid rgba(184,149,90,.7); outline-offset: 3px; }
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .i {   /* line icons, drawn from the sprite at the top of <body> */
+    width: 1.25em; height: 1.25em; flex: none; vertical-align: middle;
+    fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+  }
+
+  /* A faint warm light from above and a cool one from below: depth without brightness. */
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(44rem 30rem at 50% -8rem, rgba(184,149,90,.075), transparent 70%),
+      radial-gradient(40rem 26rem at 50% calc(100% + 8rem), rgba(110,105,160,.06), transparent 70%);
+  }
 
   main {
+    position: relative;
     min-height: 100vh; min-height: 100svh;
     display: flex; flex-direction: column; align-items: center; justify-content: space-between;
-    padding: max(2.5rem, env(safe-area-inset-top)) 1.5rem max(1.5rem, env(safe-area-inset-bottom));
+    padding: max(2.25rem, env(safe-area-inset-top)) 1.5rem max(1.25rem, env(safe-area-inset-bottom));
   }
-  .display { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .75rem; text-align: center; }
-  .dots { display: flex; gap: .9rem; margin-bottom: .5rem; }
-  .dot { width: .7rem; height: .7rem; border-radius: 50%; border: 1px solid var(--dim); transition: background .6s, border-color .6s; }
-  .dot.done { background: var(--dim); }
-  .dot.now { background: var(--accent); border-color: var(--accent); }
-  #stageName { font-size: clamp(1.25rem, 5.5vw, 1.7rem); font-weight: 300; letter-spacing: .02em; color: var(--fg-strong); min-height: 1.4em; }
-  #time { font-size: clamp(4.5rem, 24vw, 9rem); font-weight: 200; line-height: 1; font-variant-numeric: tabular-nums; color: var(--fg-strong); transition: opacity .6s; }
-  #sub { font-size: .95rem; min-height: 1.3em; }
-  body.paused #time { opacity: .45; }
+  .display { flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; text-align: center; }
 
-  .controls { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 1.1rem; padding-bottom: .5rem; }
-  #startBtn {
-    width: min(62vw, 15rem); aspect-ratio: 1; border-radius: 50%;
-    background: #0d0d10; border: 2px solid var(--accent); color: var(--fg-strong);
-    font-size: 1.8rem; font-weight: 300; letter-spacing: .05em;
-  }
-  #startBtn:active { background: #17140f; }
-  #stopBtn {
-    width: min(80vw, 20rem); height: 4.5rem; border-radius: 2.25rem;
-    background: transparent; border: 2px solid var(--dim); font-size: 1.3rem; font-weight: 300;
-  }
-  #stopBtn.armed { border-color: #8a4a3a; color: #d08a78; }
-  #stopBtn:disabled { opacity: .25; cursor: default; }
-  #settingsBtn { background: none; border: none; color: var(--dim); font-size: .95rem; padding: .8rem 1.2rem; }
-  body.active #settingsBtn { visibility: hidden; }
-  #wakeNote { font-size: .8rem; color: var(--dim); min-height: 1em; }
+  /* Stage indicator: the current stage stretches into a lit pill */
+  .dots { display: flex; gap: .45rem; margin-bottom: .5rem; }
+  .dot { width: .42rem; height: .42rem; border-radius: 1rem; background: #2a2a32; transition: width .6s var(--ease), background .6s, box-shadow .6s; }
+  .dot.done { background: rgba(184,149,90,.45); }
+  .dot.now { width: 1.5rem; background: var(--accent); box-shadow: 0 0 12px rgba(184,149,90,.55); }
 
-  /* Settings sheet */
-  #settings {
-    position: fixed; inset: 0; background: #050507; overflow-y: auto;
-    padding: max(1.5rem, env(safe-area-inset-top)) 1.5rem max(2rem, env(safe-area-inset-bottom));
+  #stageName { font-size: clamp(1.2rem, 5vw, 1.55rem); font-weight: 300; letter-spacing: .015em; color: var(--fg-strong); min-height: 1.4em; transition: color .8s; }
+  body.done #stageName { color: var(--accent-hi); }
+
+  #time {
+    font-size: clamp(4.5rem, 24vw, 9rem); font-weight: 200; line-height: 1; letter-spacing: -.01em;
+    font-variant-numeric: tabular-nums; color: var(--fg-strong); transition: opacity .6s;
   }
-  #settings[hidden] { display: none; }
-  .sheet { max-width: 28rem; margin: 0 auto; }
-  .sheet h2 { font-weight: 300; color: var(--fg-strong); font-size: 1.4rem; margin: .5rem 0 1.5rem; display: flex; justify-content: space-between; align-items: center; }
-  .sheet h3 { font-weight: 400; font-size: .8rem; letter-spacing: .12em; text-transform: uppercase; color: var(--dim); margin: 2rem 0 .75rem; }
-  .row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .9rem 0; border-bottom: 1px solid var(--line); }
-  .row label { flex: 1; }
-  .row small { display: block; color: var(--dim); font-size: .8rem; margin-top: .15rem; }
-  input[type=number] {
-    width: 5.5rem; padding: .6rem .7rem; font-size: 1.1rem; text-align: right;
-    background: #0d0d10; color: var(--fg-strong); border: 1px solid var(--dim); border-radius: .5rem;
+  @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+    #time {   /* lit softly from above */
+      background: linear-gradient(180deg, #e2e2e8 10%, #8a8a96 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
   }
-  input[type=checkbox] { width: 1.6rem; height: 1.6rem; accent-color: var(--accent); }
-  input[type=range] { width: 100%; accent-color: var(--accent); }
-  .bells { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; }
-  .bells button, .plain {
-    padding: 1rem .75rem; border-radius: .75rem; background: #0d0d10; border: 1px solid var(--dim); font-size: .95rem;
+  body.paused #time { opacity: .45; animation: paused 2.8s ease-in-out infinite; }
+  @keyframes paused { 50% { opacity: .25; } }
+
+  #sub {
+    font-size: .85rem; line-height: 1.3; letter-spacing: .03em; font-variant-numeric: tabular-nums;
+    padding: .38rem .9rem; border-radius: 2rem; border: 1px solid var(--line); background: rgba(255,255,255,.025);
+    min-height: calc(1.3em + .76rem + 2px);
   }
-  .bells button:active, .plain:active { border-color: var(--accent); }
-  .bells button.selected { border-color: var(--accent); color: var(--fg-strong); }
-  .choices { display: flex; flex-direction: column; gap: .6rem; transition: opacity .3s; }
-  .choices.off { opacity: .45; }
-  .choice { display: flex; gap: .6rem; }
-  .choice button { background: #0d0d10; border: 1px solid var(--dim); border-radius: .75rem; }
-  .choice .pick { flex: 1; text-align: left; padding: .85rem 1rem; font-size: .95rem; }
-  .choice .pick small { display: block; color: var(--dim); font-size: .8rem; margin-top: .15rem; }
-  .choice .pick.selected { border-color: var(--accent); color: var(--fg-strong); }
-  .choice .preview { width: 3.5rem; flex: none; font-size: .9rem; }
-  .choice button:active { border-color: var(--accent); }
-  .bells button.playing, .choice .preview.playing { border-color: var(--accent); color: var(--fg-strong); }
-  .icon { display: inline-block; width: 1em; text-align: center; }
-  #closeSettings { background: none; border: 1px solid var(--dim); border-radius: 2rem; padding: .5rem 1.2rem; font-size: 1rem; }
-  .total { color: var(--fg-strong); }
-  .note { display: block; color: var(--dim); font-size: .8rem; padding-top: .75rem; }
+  #sub:empty { visibility: hidden; }
+
+  /* The home dial folds away while a session runs */
+  .dial-wrap {
+    display: grid; grid-template-rows: 1fr; width: 100%;
+    transition: grid-template-rows .6s var(--ease), opacity .5s .1s, visibility 0s;
+  }
+  .dial-wrap > div { min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: .35rem; }
+  body.active .dial-wrap {
+    grid-template-rows: 0fr; opacity: 0; visibility: hidden;
+    transition: grid-template-rows .6s var(--ease), opacity .3s, visibility 0s .6s;
+  }
 
   /* Total-time dial: a ruler you drag under a fixed pointer */
   .dial {
-    position: relative; width: min(86vw, 22rem); height: 4.2rem; margin: 0 auto;
+    position: relative; width: min(86vw, 22rem); height: 4.4rem; margin: 0 auto;
     overflow: hidden; touch-action: pan-y; cursor: grab; outline: none;
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 28%, #000 72%, transparent);
-            mask-image: linear-gradient(90deg, transparent, #000 28%, #000 72%, transparent);
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 26%, #000 74%, transparent);
+            mask-image: linear-gradient(90deg, transparent, #000 26%, #000 74%, transparent);
   }
   .dial.dragging { cursor: grabbing; }
   .dial-track { position: absolute; left: 0; top: 0; bottom: 0; will-change: transform; }
-  .tick { position: absolute; top: .3rem; width: 1px; height: .8rem; margin-left: -.5px; background: var(--dim); }
-  .tick.major { height: 1.4rem; background: var(--fg); }
+  .tick { position: absolute; top: .5rem; width: 1px; height: .65rem; margin-left: -.5px; background: rgba(255,255,255,.18); }
+  .tick.major { height: 1.15rem; background: rgba(255,255,255,.42); }
   .tick[data-label]::after {
-    content: attr(data-label); position: absolute; top: 1.9rem; left: 50%; transform: translateX(-50%);
-    font-size: .95rem; color: var(--fg); font-variant-numeric: tabular-nums; transition: color .2s;
+    content: attr(data-label); position: absolute; top: 1.55rem; left: 50%; transform: translateX(-50%);
+    font-size: .9rem; color: var(--muted); font-variant-numeric: tabular-nums;
+    transition: color .25s, transform .25s var(--ease);
   }
-  .tick.on::after { color: var(--accent); }
-  .dial-pointer { position: absolute; left: 50%; top: 0; width: 3px; height: 1.9rem; margin-left: -1.5px; border-radius: 2px; background: var(--accent); }
-  .dial:focus-visible .dial-pointer { box-shadow: 0 0 0 3px #b8955a55; }
-  #homeDial { margin-top: 1.25rem; }
-  #dialHint { font-size: .8rem; color: var(--dim); }
-  body.active #homeDial, body.active #dialHint { display: none; }
-  #settingsDial { margin: .25rem auto .5rem; }
+  .tick.on::after { color: var(--accent-hi); transform: translateX(-50%) scale(1.2); }
+  .dial-pointer {
+    position: absolute; left: 50%; top: .3rem; width: 2px; height: 1.55rem; margin-left: -1px; border-radius: 2px;
+    background: var(--accent); box-shadow: 0 0 10px rgba(184,149,90,.7);
+  }
+  .dial-pointer::before {
+    content: ""; position: absolute; left: 50%; top: -.2rem; width: .45rem; height: .45rem; margin-left: -.225rem;
+    border-radius: 50%; background: var(--accent-hi); box-shadow: 0 0 8px rgba(220,192,142,.8);
+  }
+  .dial:focus-visible .dial-pointer { box-shadow: 0 0 0 3px rgba(184,149,90,.35), 0 0 10px rgba(184,149,90,.7); }
+  #homeDial { margin-top: 1rem; }
+  #dialHint { display: flex; align-items: center; gap: .4rem; font-size: .78rem; letter-spacing: .04em; color: var(--muted); }
+  #dialHint .i { width: 1rem; height: 1rem; }
+
+  .controls { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 1rem; padding-bottom: .25rem; }
+
+  /* Start / Pause: a round button whose rim is a ring of the session's stages */
+  .orb { position: relative; display: grid; place-items: center; }
+  .orb::before {   /* soft light around the button; breathes slowly during a session */
+    content: ""; position: absolute; inset: -16%; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(closest-side, rgba(184,149,90,.15), rgba(184,149,90,.05) 55%, transparent);
+    opacity: .6; transition: opacity 1.5s;
+  }
+  body.active .orb::before { opacity: 1; animation: breathe 10s ease-in-out infinite; }
+  body.paused .orb::before { opacity: .35; animation: none; }
+  @keyframes breathe { 0%, 100% { transform: scale(.92); opacity: .6; } 50% { transform: scale(1.04); opacity: 1; } }
+  .orb::after {   /* ripples outward as the closing bell rings */
+    content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+    border: 1px solid var(--accent); opacity: 0;
+  }
+  body.done .orb::after { animation: ripple 4.3s var(--ease) 3; }
+  @keyframes ripple { from { transform: scale(1); opacity: .6; } to { transform: scale(1.45); opacity: 0; } }
+
+  #startBtn {
+    position: relative; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+    width: min(60vw, 14.5rem); width: min(60vw, 14.5rem, 34svh); aspect-ratio: 1;
+    background: radial-gradient(circle at 50% 28%, #18181d, #0c0c0f 58%, #070709);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), inset 0 -18px 40px rgba(0,0,0,.55), 0 30px 60px -30px #000;
+    color: var(--fg-strong);
+    transition: transform .25s var(--ease);
+  }
+  #startBtn:active { transform: scale(.97); }
+  #startBtn::after {   /* thin inner ring, like the app icon */
+    content: ""; position: absolute; inset: 12%; border-radius: 50%; border: 1px solid rgba(184,149,90,.14); pointer-events: none;
+  }
+  .ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; transition: opacity .6s; }
+  .ring-track path { fill: none; stroke: rgba(184,149,90,.3); stroke-width: 1.5; stroke-linecap: round; transition: stroke .3s; }
+  .ring-fill path { fill: none; stroke: var(--accent); stroke-width: 1.9; stroke-linecap: round; }
+  .ring-head { fill: #f0dcb4; opacity: 0; transition: opacity .6s; }
+  body.active .ring-head { opacity: 1; }
+  body.paused .ring { opacity: .5; }
+  .start-face { position: relative; display: flex; flex-direction: column; align-items: center; gap: .6rem; }
+  .start-icon { width: 1.9rem; height: 1.9rem; color: var(--accent-hi); }
+  .st-pause, body.active:not(.paused) .st-play { display: none; }
+  body.active:not(.paused) .st-pause { display: inline; }
+  #startLabel { font-size: .9rem; letter-spacing: .26em; text-transform: uppercase; padding-left: .26em; }
+
+  .slot { display: grid; place-items: center; width: 100%; }
+  .slot > * { grid-area: 1 / 1; }
+
+  #stopBtn {
+    position: relative; overflow: hidden;
+    width: min(78vw, 19rem); height: 3.75rem; border-radius: 2rem;
+    display: flex; align-items: center; justify-content: center; gap: .6rem;
+    background: rgba(255,255,255,.025); border: 1px solid var(--line-strong);
+    font-size: 1.02rem; letter-spacing: .04em; color: var(--fg);
+    transition: opacity .5s, visibility 0s, border-color .3s, color .3s, background .3s;
+  }
+  #stopBtn .i { width: .95rem; height: .95rem; }
+  #stopBtn:disabled { opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s; }
+  #stopBtn.armed { border-color: var(--danger-line); color: var(--danger); background: rgba(208,138,120,.07); }
+  #stopBtn.armed::after {   /* drains away: the time left to tap again */
+    content: ""; position: absolute; left: 25%; right: 25%; bottom: .5rem; height: 2px; border-radius: 2px;
+    background: currentColor; opacity: .55; transform-origin: left; animation: countdown 3s linear forwards;
+  }
+  @keyframes countdown { to { transform: scaleX(0); } }
+
+  #settingsBtn {
+    display: inline-flex; align-items: center; gap: .5rem; padding: .65rem 1.1rem; border: 0; border-radius: 2rem;
+    background: none; color: var(--muted); font-size: .9rem; letter-spacing: .05em;
+    transition: color .3s, background .3s, opacity .4s, visibility 0s;
+  }
+  #settingsBtn .i { width: 1.1rem; height: 1.1rem; }
+  body.active #settingsBtn { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .4s, visibility 0s .4s; }
+  #wakeNote { font-size: .75rem; color: var(--muted); min-height: 1em; }
+
+  /* Short phones: tighten so everything fits without scrolling */
+  @media (max-height: 760px) {
+    main { padding-top: max(1.25rem, env(safe-area-inset-top)); }
+    .display { gap: .45rem; }
+    #time { font-size: clamp(3.75rem, 19vw, 7rem); }
+    #homeDial { margin-top: .4rem; }
+    .controls { gap: .7rem; }
+    #stopBtn { height: 3.3rem; }
+  }
+
+  /* Settings sheet: slides up over the timer */
+  #settings {
+    position: fixed; inset: 0; z-index: 10; overflow-y: auto; overscroll-behavior: contain;
+    background: radial-gradient(42rem 26rem at 50% -10rem, rgba(184,149,90,.06), transparent 70%), #060608;
+    transition: opacity .35s var(--ease), transform .45s var(--ease);
+    transition: opacity .35s var(--ease), transform .45s var(--ease), display .45s allow-discrete;
+  }
+  #settings[hidden] { display: none; opacity: 0; transform: translateY(1.25rem); }
+  #settings:focus { outline: none; }
+  @starting-style { #settings { opacity: 0; transform: translateY(1.25rem); } }
+
+  .sheet-bar {   /* stays on top while you scroll, so Done is always in reach */
+    position: sticky; top: 0; z-index: 2;
+    padding: max(.9rem, env(safe-area-inset-top)) 1.25rem .8rem;
+    background: rgba(6,6,8,.75);
+    -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%);
+    border-bottom: 1px solid transparent; transition: border-color .3s;
+  }
+  .sheet-bar.scrolled { border-bottom-color: var(--line); }
+  .sheet-bar > div { max-width: 30rem; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; }
+  .sheet-bar h2 { margin: 0; font-size: 1.45rem; font-weight: 300; letter-spacing: .01em; color: var(--fg-strong); }
+  #closeSettings {
+    padding: .5rem 1.25rem; border-radius: 2rem; border: 1px solid rgba(184,149,90,.35);
+    background: var(--accent-soft); color: var(--accent-hi); font-size: .95rem; font-weight: 500; letter-spacing: .02em;
+    transition: transform .2s var(--ease), background .3s;
+  }
+  #closeSettings:active { transform: scale(.95); background: rgba(184,149,90,.22); }
+
+  .sheet { max-width: 30rem; margin: 0 auto; padding: 0 1.25rem max(2rem, env(safe-area-inset-bottom)); }
+  .sheet h3 {
+    display: flex; align-items: center; gap: .55rem; margin: 1.75rem .25rem .7rem;
+    font-size: .72rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--muted);
+  }
+  .sheet h3:first-child { margin-top: .75rem; }
+  .sheet h3 .i { width: 1rem; height: 1rem; color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 0 1.1rem; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.75rem; padding: .8rem 0; border-bottom: 1px solid var(--line); }
+  .card .row:last-child, .row.flush { border-bottom: 0; }
+  .row > label, .row > span:first-child { flex: 1; color: var(--fg-strong); }
+  .row small { display: block; margin-top: .2rem; font-size: .8rem; line-height: 1.35; color: var(--muted); }
+  .total { flex: none; font-size: 1.2rem; font-variant-numeric: tabular-nums; color: var(--accent-hi); }
+  .card .dial { width: 100%; margin-bottom: .6rem; }
+  .note { display: block; padding: .65rem .25rem 0; font-size: .8rem; line-height: 1.4; color: var(--muted); }
+  .gap-top { margin-top: .55rem; }
+
+  /* How it's split: a bar of the stages, each a shade lighter, and − / + steppers */
+  .split-bar { display: flex; gap: 4px; height: .45rem; margin: 1.1rem 0 .3rem; }
+  .split-bar span { flex: 0 0 0; min-width: 0; border-radius: 1rem; background: var(--accent); transition: flex-grow .5s var(--ease); }
+  .stage-dot { display: inline-block; width: .5rem; height: .5rem; margin-right: .65rem; border-radius: 50%; background: var(--accent); vertical-align: .1em; }
+  .stepper { flex: none; display: flex; align-items: center; border: 1px solid var(--line-strong); border-radius: 2rem; background: rgba(0,0,0,.3); transition: border-color .3s; }
+  .stepper:focus-within { border-color: rgba(184,149,90,.5); }
+  .stepper button { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--fg); transition: background .2s, color .2s; }
+  .stepper button:active { background: var(--accent-soft); color: var(--accent-hi); }
+  .stepper .i { width: 1.05rem; height: 1.05rem; }
+  .stepper input {
+    width: 3rem; padding: 0; border: 0; background: none; outline: none; text-align: center;
+    font: inherit; font-size: 1.05rem; color: var(--fg-strong); font-variant-numeric: tabular-nums;
+    -moz-appearance: textfield; appearance: textfield;
+  }
+  .stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+  /* On/off switch (a styled checkbox) */
+  .switch {
+    -webkit-appearance: none; appearance: none; flex: none; position: relative; margin: 0; cursor: pointer;
+    width: 3.1rem; height: 1.85rem; border-radius: 1rem;
+    background: #1c1c22; border: 1px solid var(--line-strong);
+    transition: background .3s, border-color .3s, box-shadow .3s;
+  }
+  .switch::before {
+    content: ""; position: absolute; top: 50%; left: .2rem; width: 1.35rem; height: 1.35rem; border-radius: 50%;
+    background: #74747f; box-shadow: 0 2px 4px rgba(0,0,0,.5);
+    transform: translateY(-50%); transition: transform .3s var(--ease), background .3s;
+  }
+  .switch:checked { background: rgba(184,149,90,.32); border-color: rgba(184,149,90,.55); box-shadow: 0 0 14px -2px rgba(184,149,90,.4); }
+  .switch:checked::before { transform: translate(1.22rem, -50%); background: #ecd6ab; }
+
+  /* Sliders: gold up to the thumb (JS keeps --fill in step for WebKit) */
+  input[type=range] {
+    --fill: 50%;
+    -webkit-appearance: none; appearance: none; width: 100%; height: 1.9rem; margin: 0; background: none; cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 4px;
+    background: linear-gradient(90deg, var(--accent) var(--fill), rgba(255,255,255,.1) var(--fill));
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 1.35rem; height: 1.35rem; margin-top: calc(2px - .675rem); border: 0; border-radius: 50%;
+    background: #ecd6ab; box-shadow: 0 0 0 5px rgba(184,149,90,.16), 0 2px 6px rgba(0,0,0,.6); transition: box-shadow .2s;
+  }
+  input[type=range]:active::-webkit-slider-thumb { box-shadow: 0 0 0 8px rgba(184,149,90,.22), 0 2px 6px rgba(0,0,0,.6); }
+  input[type=range]:focus-visible { outline: none; }
+  input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 6px rgba(184,149,90,.45); }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 4px; background: rgba(255,255,255,.1); }
+  input[type=range]::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--accent); }
+  input[type=range]::-moz-range-thumb {
+    width: 1.35rem; height: 1.35rem; border: 0; border-radius: 50%;
+    background: #ecd6ab; box-shadow: 0 0 0 5px rgba(184,149,90,.16), 0 2px 6px rgba(0,0,0,.6);
+  }
+  .slider-row { gap: .85rem; }
+  .slider-row > label { flex: none; }
+  .slider-row > .i { width: 1.2rem; height: 1.2rem; color: var(--muted); }
+
+  /* Chime and noise choices: cards with a radio dot and a round ▶ preview */
+  .choices { display: flex; flex-direction: column; gap: .55rem; transition: opacity .3s, filter .3s; }
+  .choices.off { opacity: .4; filter: saturate(.4); }
+  .choice {
+    display: flex; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    transition: border-color .3s, background .3s, box-shadow .3s;
+  }
+  .choice:has(.selected) {
+    border-color: rgba(184,149,90,.5);
+    background: linear-gradient(180deg, rgba(184,149,90,.11), rgba(184,149,90,.035));
+    box-shadow: 0 12px 30px -20px rgba(184,149,90,.6);
+  }
+  .choice .pick { flex: 1; display: flex; align-items: center; gap: .9rem; padding: .9rem 1rem; border: 0; background: none; text-align: left; color: var(--fg-strong); }
+  .choice .pick small { display: block; margin-top: .2rem; font-size: .8rem; line-height: 1.35; color: var(--muted); }
+  .radio { flex: none; position: relative; width: 1.15rem; height: 1.15rem; border-radius: 50%; border: 1.5px solid #4a4a55; transition: border-color .3s, box-shadow .3s; }
+  .radio::after { content: ""; position: absolute; inset: .17rem; border-radius: 50%; background: var(--accent-hi); transform: scale(0); transition: transform .3s var(--ease); }
+  .pick.selected .radio { border-color: var(--accent); box-shadow: 0 0 10px rgba(184,149,90,.45); }
+  .pick.selected .radio::after { transform: scale(1); }
+  .choice .preview {
+    flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-right: .75rem; padding: 0;
+    border: 1px solid var(--line-strong); border-radius: 50%; background: rgba(255,255,255,.03); color: var(--fg);
+    transition: border-color .3s, color .3s, background .3s;
+  }
+  .preview .i { width: 1rem; height: 1rem; }
+  .choice .preview.playing { border-color: var(--accent); color: var(--accent-hi); background: var(--accent-soft); animation: sounding 1.8s ease-out infinite; }
+  @keyframes sounding { 0% { box-shadow: 0 0 0 0 rgba(184,149,90,.35); } 70%, 100% { box-shadow: 0 0 0 8px rgba(184,149,90,0); } }
+  .ic-stop, .playing .ic-play { display: none; }
+  .playing .ic-stop { display: inline; }
+
+  /* Test bells: one round button per bell */
+  .bells { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
+  .bells button {
+    display: flex; flex-direction: column; align-items: center; gap: .55rem; padding: .9rem .3rem .8rem;
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    font-size: .76rem; line-height: 1.25; color: var(--fg);
+    transition: border-color .3s, color .3s;
+  }
+  .tb-dot {
+    display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%;
+    border: 1px solid rgba(184,149,90,.35); color: var(--accent-hi); font-size: 1rem; font-variant-numeric: tabular-nums;
+    transition: background .3s, border-color .3s;
+  }
+  .tb-dot .i { width: 1.05rem; height: 1.05rem; }
+  .tb-stop, .playing .tb-n { display: none; }
+  .playing .tb-stop { display: inline; }
+  .bells button.playing { border-color: rgba(184,149,90,.5); color: var(--fg-strong); }
+  .bells button.playing .tb-dot { border-color: var(--accent); background: var(--accent-soft); animation: sounding 1.8s ease-out infinite; }
+
+  #resetBtn {
+    display: flex; align-items: center; justify-content: center; gap: .55rem; width: 100%; margin-top: 2rem; padding: .95rem;
+    border: 1px solid var(--line); border-radius: var(--radius); background: none; color: var(--muted); font-size: .92rem;
+    transition: color .3s, border-color .3s;
+  }
+  #resetBtn .i { width: 1.05rem; height: 1.05rem; }
+  #resetBtn:active { color: var(--danger); border-color: var(--danger-line); }
+  .sheet-foot {
+    display: flex; flex-direction: column; align-items: center; gap: .6rem; margin: 2.25rem 0 .25rem; padding-left: .3em;
+    font-size: .7rem; letter-spacing: .3em; text-transform: uppercase; color: var(--dim);
+  }
+  .sheet-foot svg { width: 1.75rem; height: 1.75rem; opacity: .7; }
+
+  @media (hover: hover) {
+    #settingsBtn:hover { color: var(--fg-strong); background: rgba(255,255,255,.04); }
+    #stopBtn:not(:disabled):not(.armed):hover { border-color: rgba(255,255,255,.22); color: var(--fg-strong); }
+    #startBtn:hover .ring-track path { stroke: rgba(184,149,90,.4); }
+    .choice:hover, .bells button:hover { border-color: rgba(255,255,255,.14); }
+    .choice .preview:hover, .stepper button:hover { color: var(--fg-strong); }
+    #resetBtn:hover { color: var(--fg); border-color: var(--line-strong); }
+  }
+  @media (hover: hover) { .choice:has(.selected):hover { border-color: rgba(184,149,90,.6); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
+  }
 </style>
 </head>
 <body>
+
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M8 6.3v11.4a1.2 1.2 0 0 0 1.84 1.02l9.1-5.7a1.2 1.2 0 0 0 0-2.04l-9.1-5.7A1.2 1.2 0 0 0 8 6.3z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><rect x="6.5" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.2"/></g></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect fill="currentColor" stroke="none" x="6.5" y="6.5" width="11" height="11" rx="2.2"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 8h8M16 8h4M4 16h3M11 16h9"/><circle cx="14" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-split" viewBox="0 0 24 24"><path stroke-width="2.6" d="M4.5 12h3.5M11.5 12h1.5M16.5 12h3"/></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M7 3.5h10M7 20.5h10M8 3.5c0 4 1.6 5.6 4 8.5-2.4 2.9-4 4.5-4 8.5M16 3.5c0 4-1.6 5.6-4 8.5 2.4 2.9 4 4.5 4 8.5"/></symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3z"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3zM15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.3a8 8 0 0 1 0 11.4"/></symbol>
+  <symbol id="i-bowl" viewBox="0 0 24 24"><path d="M3.5 12h17M4.6 12a7.4 7.4 0 0 0 14.8 0M9.5 20.5h5M8.6 7.8c1.15-1.1 2.25-1.1 3.4 0s2.25 1.1 3.4 0"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2.5 12c1.6 0 1.6-5 3.2-5s1.6 10 3.2 10 1.6-10 3.2-10 1.6 10 3.2 10 1.6-10 3.2-10 1.6 5 3.2 5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 4.5V9H9"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6.5 12h11"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M6.5 12h11M12 6.5v11"/></symbol>
+  <symbol id="i-drag" viewBox="0 0 24 24"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4"/></symbol>
+</svg>
 
 <main>
   <div class="display">
@@ -132,60 +419,110 @@
     <div id="stageName" aria-live="polite">Ready</div>
     <div id="time">15:00</div>
     <div id="sub"></div>
-    <div id="homeDial"></div>
-    <div id="dialHint">Drag to choose your time</div>
+    <div class="dial-wrap"><div>
+      <div id="homeDial"></div>
+      <div id="dialHint"><svg class="i" aria-hidden="true"><use href="#i-drag"/></svg>Drag to choose your time</div>
+    </div></div>
   </div>
   <div class="controls">
-    <button id="startBtn">Start</button>
-    <button id="stopBtn" disabled>Stop</button>
-    <button id="settingsBtn">Settings</button>
+    <div class="orb">
+      <button id="startBtn">
+        <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+          <defs>
+            <filter id="ringGlow" filterUnits="userSpaceOnUse" x="-10" y="-10" width="140" height="140">
+              <feGaussianBlur stdDeviation="1.8" result="blur"/>
+              <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+          </defs>
+          <g class="ring-track" id="ringTrack"></g>
+          <g class="ring-fill" id="ringFill" filter="url(#ringGlow)"></g>
+          <circle class="ring-head" id="ringHead" r="2.6" cx="60" cy="3" filter="url(#ringGlow)"/>
+        </svg>
+        <span class="start-face">
+          <svg class="i start-icon" aria-hidden="true"><use class="st-play" href="#i-play"/><use class="st-pause" href="#i-pause"/></svg>
+          <span id="startLabel">Start</span>
+        </span>
+      </button>
+    </div>
+    <div class="slot">   <!-- Settings when idle, Stop during a session: the big button never moves -->
+      <button id="settingsBtn"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg>Settings</button>
+      <button id="stopBtn" disabled><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg><span id="stopLabel">Stop</span></button>
+    </div>
     <div id="wakeNote"></div>
   </div>
 </main>
 
-<section id="settings" hidden>
-  <div class="sheet">
-    <h2>Settings <button id="closeSettings">Done</button></h2>
-
-    <h3>Total time</h3>
-    <div class="row" style="border-bottom:0">
-      <span>Session length<small>Drag the dial; the stages below scale to fit</small></span>
-      <span class="total" id="totalLabel"></span>
+<section id="settings" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle" tabindex="-1">
+  <header class="sheet-bar" id="sheetBar">
+    <div>
+      <h2 id="settingsTitle">Settings</h2>
+      <button id="closeSettings">Done</button>
     </div>
-    <div id="settingsDial"></div>
+  </header>
+  <div class="sheet">
+    <h3><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Total time</h3>
+    <div class="card">
+      <div class="row flush">
+        <span>Session length<small>Drag the dial; the stages below scale to fit</small></span>
+        <span class="total" id="totalLabel"></span>
+      </div>
+      <div id="settingsDial"></div>
+    </div>
 
-    <h3>How it's split (minutes)</h3>
-    <div id="durationRows"></div>
+    <h3><svg class="i" aria-hidden="true"><use href="#i-split"/></svg>How it's split (minutes)</h3>
+    <div class="card">
+      <div class="split-bar" id="splitBar" aria-hidden="true"></div>
+      <div id="durationRows"></div>
+    </div>
     <small class="note">Optional: edit a stage to change its share of the total.</small>
 
-    <h3>Session</h3>
-    <div class="row">
-      <label for="settleChk">Settle-in delay<small>10 seconds of silence before the first bell</small></label>
-      <input type="checkbox" id="settleChk">
+    <h3><svg class="i" aria-hidden="true"><use href="#i-hourglass"/></svg>Session</h3>
+    <div class="card">
+      <div class="row">
+        <label for="settleChk">Settle-in delay<small>10 seconds of silence before the first bell</small></label>
+        <input type="checkbox" class="switch" id="settleChk">
+      </div>
     </div>
 
-    <h3>Volume</h3>
-    <div class="row"><input type="range" id="volume" min="0" max="1" step="0.01"></div>
+    <h3><svg class="i" aria-hidden="true"><use href="#i-volume"/></svg>Volume</h3>
+    <div class="card">
+      <div class="row slider-row">
+        <svg class="i" aria-hidden="true"><use href="#i-speaker"/></svg>
+        <input type="range" id="volume" min="0" max="1" step="0.01" aria-label="Volume">
+        <svg class="i" aria-hidden="true"><use href="#i-volume"/></svg>
+      </div>
+    </div>
 
-    <h3>Chime</h3>
+    <h3><svg class="i" aria-hidden="true"><use href="#i-bowl"/></svg>Chime</h3>
     <div class="choices" id="bellStyles"></div>
 
-    <h3>Background noise</h3>
-    <div class="row">
-      <label for="noiseChk">Play during session<small>Fades in at the start and out at the end</small></label>
-      <input type="checkbox" id="noiseChk">
+    <h3><svg class="i" aria-hidden="true"><use href="#i-wave"/></svg>Background noise</h3>
+    <div class="card">
+      <div class="row">
+        <label for="noiseChk">Play during session<small>Fades in at the start and out at the end</small></label>
+        <input type="checkbox" class="switch" id="noiseChk">
+      </div>
     </div>
-    <div class="choices" id="noiseTypes" style="margin-top:.75rem"></div>
-    <div class="row choices" id="noiseVolumeRow" style="flex-direction:row; border-bottom:0">
-      <label for="noiseVolume" style="flex:0 0 auto">Noise volume</label>
-      <input type="range" id="noiseVolume" min="0" max="1" step="0.01">
+    <div class="choices gap-top" id="noiseTypes"></div>
+    <div class="card choices gap-top" id="noiseVolumeRow">
+      <div class="row slider-row">
+        <label for="noiseVolume">Noise volume</label>
+        <input type="range" id="noiseVolume" min="0" max="1" step="0.01">
+      </div>
     </div>
 
-    <h3>Test bells</h3>
+    <h3><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg>Test bells</h3>
     <div class="bells" id="testBells"></div>
 
-    <h3>&nbsp;</h3>
-    <button class="plain" id="resetBtn" style="width:100%">Reset to defaults</button>
+    <button id="resetBtn"><svg class="i" aria-hidden="true"><use href="#i-reset"/></svg>Reset to defaults</button>
+    <footer class="sheet-foot">
+      <svg viewBox="0 0 512 512" aria-hidden="true">
+        <circle cx="256" cy="256" r="150" fill="none" stroke="#b8955a" stroke-width="22"/>
+        <circle cx="256" cy="256" r="104" fill="none" stroke="#b8955a" stroke-width="5" opacity=".45"/>
+        <circle cx="256" cy="256" r="12" fill="#b8955a"/>
+      </svg>
+      Stillness
+    </footer>
   </div>
 </section>
 
@@ -642,9 +979,7 @@ function toggleNoisePreview(btn, type) {
 let preview = null, previewToken = 0;   // preview: { btn, bell, timer }
 
 function showPlaying(btn, on) {
-  btn.classList.toggle('playing', on);
-  const icon = btn.querySelector('.icon');
-  if (icon) icon.textContent = on ? '■' : '▶';
+  btn.classList.toggle('playing', on);   // CSS swaps the button's ▶ icon for ■
   btn.setAttribute('aria-pressed', on);
 }
 
@@ -842,10 +1177,13 @@ document.addEventListener('visibilitychange', () => {
 const $ = id => document.getElementById(id);
 const ui = {
   dots: $('dots'), stageName: $('stageName'), time: $('time'), sub: $('sub'),
-  start: $('startBtn'), stop: $('stopBtn'), settingsBtn: $('settingsBtn'), wakeNote: $('wakeNote'),
-  settings: $('settings'), durationRows: $('durationRows'), totalLabel: $('totalLabel'),
+  start: $('startBtn'), startLabel: $('startLabel'), stop: $('stopBtn'), stopLabel: $('stopLabel'),
+  settingsBtn: $('settingsBtn'), wakeNote: $('wakeNote'),
+  settings: $('settings'), durationRows: $('durationRows'), totalLabel: $('totalLabel'), splitBar: $('splitBar'),
   settle: $('settleChk'), volume: $('volume'), testBells: $('testBells'),
 };
+// render() runs 4× a second: only touch the page when the text actually changes
+const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
 
 function fmt(sec) {
   sec = Math.max(0, Math.ceil(sec - 0.001));
@@ -863,39 +1201,90 @@ STAGES.forEach(() => {
   ui.dots.appendChild(d);
 });
 
+/* ----------------------------- Progress ring ---------------------------- */
+/*
+ * The Start button's rim is a ring of the session's stages: a dim arc for each
+ * stage, filled in gold as it passes, with a small light marking "now".
+ * Angles are radians clockwise from 12 o'clock, in the ring's 120×120 viewBox.
+ */
+const RING_R = 57;
+const RING_GAP = 0.09;   // gap between stages (radians); the rounded line ends take up part of it
+const ring = { track: $('ringTrack'), fill: $('ringFill'), head: $('ringHead'), key: '', arcs: [], t0: 0, span: 1 };
+
+const ringXY = a => [60 + RING_R * Math.sin(a), 60 - RING_R * Math.cos(a)];
+const ringPt = a => ringXY(a).map(v => v.toFixed(3)).join(' ');
+function arcPath(a0, a1) {
+  const arc = (to, large) => `A${RING_R} ${RING_R} 0 ${large} 1 ${ringPt(to)}`;
+  if (a1 - a0 > 2 * Math.PI - 0.02) return `M${ringPt(0)}${arc(Math.PI, 0)}${arc(0, 0)}`;   // full circle: two halves
+  return `M${ringPt(a0)}${arc(a1, a1 - a0 > Math.PI ? 1 : 0)}`;
+}
+
+/** Lay out one arc per stage, in proportion to its length (only when the plan changes). */
+function layoutRing() {
+  const segs = session.segments.filter(s => s.idx >= 0);   // the settle-in isn't on the ring
+  const key = segs.map(s => `${s.start}-${s.end}`).join();
+  if (key === ring.key) return;
+  ring.key = key;
+  ring.t0 = segs.length ? segs[0].start : 0;
+  ring.span = Math.max(1, session.total - ring.t0);
+  const gap = segs.length > 1 ? RING_GAP : 0, k = 2 * Math.PI / ring.span;
+  ring.arcs = segs.map(s => {
+    const a0 = (s.start - ring.t0) * k + gap / 2;
+    return { a0, a1: Math.max(a0 + 0.001, (s.end - ring.t0) * k - gap / 2) };
+  });
+  ring.track.innerHTML = ring.arcs.map(a => `<path d="${arcPath(a.a0, a.a1)}"/>`).join('');
+  ring.fill.innerHTML = ring.arcs.map(() => '<path/>').join('');
+}
+
+function drawRing(st, el) {
+  layoutRing();
+  const a = st === 'done' ? 2 * Math.PI : st === 'idle' ? 0
+          : 2 * Math.PI * Math.min(1, Math.max(0, (el - ring.t0) / ring.span));
+  ring.arcs.forEach(({ a0, a1 }, i) => {
+    const p = ring.fill.children[i];
+    if (a > a0) p.setAttribute('d', arcPath(a0, Math.min(a, a1)));
+    else p.removeAttribute('d');
+  });
+  const [x, y] = ringXY(a);
+  ring.head.setAttribute('cx', x.toFixed(3));
+  ring.head.setAttribute('cy', y.toFixed(3));
+}
+
 function render() {
   const st = session.state, el = elapsed();
   document.body.classList.toggle('active', st === 'running' || st === 'paused');
   document.body.classList.toggle('paused', st === 'paused');
+  document.body.classList.toggle('done', st === 'done');
 
   let currentIdx = -2;
   if (st === 'idle') {
-    ui.stageName.textContent = 'Ready';
-    ui.time.textContent = fmt(session.total - (settings.settle ? SETTLE_SECONDS : 0));
-    ui.sub.textContent = settings.settle ? `+ ${SETTLE_SECONDS} s settle-in` : '';
+    setText(ui.stageName, 'Ready');
+    setText(ui.time, fmt(session.total - (settings.settle ? SETTLE_SECONDS : 0)));
+    setText(ui.sub, settings.settle ? `+ ${SETTLE_SECONDS} s settle-in` : '');
   } else if (st === 'done') {
-    ui.stageName.textContent = 'Session complete';
-    ui.time.textContent = '00:00';
-    ui.sub.textContent = fmtMinutes(session.total);
+    setText(ui.stageName, 'Session complete');
+    setText(ui.time, '00:00');
+    setText(ui.sub, fmtMinutes(session.total));
     currentIdx = STAGES.length;
   } else {
     let seg = session.segments[0];
     for (const s of session.segments) if (s.start <= el) seg = s;
     currentIdx = seg.idx;
-    ui.stageName.textContent = seg.name;
-    ui.time.textContent = fmt(seg.end - el);
-    ui.sub.textContent = (st === 'paused' ? 'Paused · ' : '') + `${fmt(session.total - el)} left in session`;
+    setText(ui.stageName, seg.name);
+    setText(ui.time, fmt(seg.end - el));
+    setText(ui.sub, (st === 'paused' ? 'Paused · ' : '') + `${fmt(session.total - el)} left in session`);
   }
 
   [...ui.dots.children].forEach((d, i) => {
     d.classList.toggle('now', i === currentIdx);
     d.classList.toggle('done', currentIdx > i);
   });
+  drawRing(st, el);
 
-  ui.start.textContent = st === 'running' ? 'Pause' : st === 'paused' ? 'Resume' : 'Start';
+  setText(ui.startLabel, st === 'running' ? 'Pause' : st === 'paused' ? 'Resume' : 'Start');
   ui.stop.disabled = !(st === 'running' || st === 'paused');
   if (ui.stop.disabled) disarmStop();
-  ui.wakeNote.textContent = 'wakeLock' in navigator ? '' : 'Screen wake lock not supported in this browser';
+  setText(ui.wakeNote, 'wakeLock' in navigator ? '' : 'Screen wake lock not supported in this browser');
 }
 
 ui.start.addEventListener('click', () => {
@@ -909,27 +1298,37 @@ ui.start.addEventListener('click', () => {
 let stopTimer = null;
 function disarmStop() {
   clearTimeout(stopTimer); stopTimer = null;
-  ui.stop.classList.remove('armed'); ui.stop.textContent = 'Stop';
+  ui.stop.classList.remove('armed'); setText(ui.stopLabel, 'Stop');
 }
 ui.stop.addEventListener('click', () => {
   if (stopTimer) { disarmStop(); stop(); return; }
-  ui.stop.classList.add('armed'); ui.stop.textContent = 'Tap again to stop';
+  ui.stop.classList.add('armed'); setText(ui.stopLabel, 'Tap again to stop');
   stopTimer = setTimeout(disarmStop, 3000);
 });
 
 /* ------------------------------ Settings UI ----------------------------- */
 function buildSettingsUI() {
   ui.durationRows.innerHTML = '';
+  ui.splitBar.innerHTML = '';
   STAGES.forEach((st, i) => {
+    // each stage is a lighter shade of gold, in the split bar and on its row
+    const tint = (1 - 0.66 * i / Math.max(1, STAGES.length - 1)).toFixed(2);
+    const seg = document.createElement('span');
+    seg.style.opacity = tint;
+    ui.splitBar.appendChild(seg);
+
     const row = document.createElement('div');
     row.className = 'row';
     const id = `dur${i}`;
-    row.innerHTML = `<label for="${id}">${i + 1}. ${st.name}</label>
-      <input type="number" id="${id}" inputmode="decimal" min="0" max="240" step="0.5">`;
+    row.innerHTML = `<label for="${id}"><span class="stage-dot" style="opacity:${tint}"></span>${st.name}</label>
+      <span class="stepper">
+        <button type="button" data-step="-1" aria-label="Shorter ${st.name}"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button>
+        <input type="number" id="${id}" inputmode="decimal" min="0" max="240" step="0.5">
+        <button type="button" data-step="1" aria-label="Longer ${st.name}"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+      </span>`;
     const input = row.querySelector('input');
     input.value = settings.minutes[i];
-    input.addEventListener('change', () => {
-      let v = parseFloat(input.value);
+    const commit = v => {
       if (!Number.isFinite(v) || v < 0) v = STAGES[i].defaultMin;
       v = Math.min(240, Math.round(v * 60) / 60);
       settings.minutes[i] = v;
@@ -937,6 +1336,12 @@ function buildSettingsUI() {
       input.value = v;
       settings.split = settings.minutes.slice();   // hand-edited times become the new proportions
       onSettingsChanged();
+    };
+    input.addEventListener('change', () => commit(parseFloat(input.value)));
+    // − / + step to the next whole half-minute down / up
+    for (const b of row.querySelectorAll('[data-step]')) b.addEventListener('click', () => {
+      const halves = settings.minutes[i] * 2;
+      commit(Math.max(0, (b.dataset.step > 0 ? Math.floor(halves + 1e-9) + 1 : Math.ceil(halves - 1e-9) - 1) / 2));
     });
     ui.durationRows.appendChild(row);
   });
@@ -944,6 +1349,8 @@ function buildSettingsUI() {
   ui.volume.value = settings.volume;
   $('noiseChk').checked = settings.noise;
   $('noiseVolume').value = settings.noiseVolume;
+  paintRange(ui.volume);
+  paintRange($('noiseVolume'));
   refreshChoices();
 }
 
@@ -952,6 +1359,10 @@ function onSettingsChanged() {
   if (session.state === 'idle' || session.state === 'done') { session.state = 'idle'; buildTimeline(); }
   const stagesSec = settings.minutes.reduce((a, m) => a + Math.round(m * 60), 0);
   ui.totalLabel.textContent = fmtMinutes(stagesSec);
+  settings.minutes.forEach((m, i) => {             // split bar: one segment per stage, sized by its minutes
+    const seg = ui.splitBar.children[i];
+    if (seg) { seg.style.flexGrow = m; seg.hidden = !(m > 0); }
+  });
   for (const d of dials) d.set(stagesSec / 60);
   render();
 }
@@ -1118,6 +1529,10 @@ ui.volume.addEventListener('input', () => {
 });
 ui.volume.addEventListener('change', saveSettings);
 
+/** Sliders show their filled part in gold: WebKit has no native "progress" part, so CSS reads --fill. */
+function paintRange(r) { r.style.setProperty('--fill', `${(r.value - r.min) / (r.max - r.min) * 100}%`); }
+for (const r of document.querySelectorAll('input[type=range]')) r.addEventListener('input', () => paintRange(r));
+
 function applyNoiseVolume() {
   if (noiseBus) noiseBus.gain.setTargetAtTime(noiseVolumeToGain(settings.noiseVolume), ctx.currentTime, 0.05);
 }
@@ -1135,8 +1550,11 @@ $('noiseVolume').addEventListener('change', saveSettings);
 function addChoice(container, key, item, onPick, onPreview) {
   const row = document.createElement('div');
   row.className = 'choice';
-  row.innerHTML = `<button class="pick" data-key="${key}">${item.label}<small>${item.desc}</small></button>
-    <button class="preview" aria-label="Preview ${item.label}"><span class="icon">▶</span></button>`;
+  row.innerHTML = `<button class="pick" data-key="${key}"><span class="radio" aria-hidden="true"></span>
+      <span>${item.label}<small>${item.desc}</small></span></button>
+    <button class="preview" aria-label="Preview ${item.label}">
+      <svg class="i ic-play" aria-hidden="true"><use href="#i-play"/></svg><svg class="i ic-stop" aria-hidden="true"><use href="#i-stop"/></svg>
+    </button>`;
   row.querySelector('.pick').addEventListener('click', onPick);
   row.querySelector('.preview').addEventListener('click', e => onPreview(e.currentTarget));
   container.appendChild(row);
@@ -1151,15 +1569,21 @@ $('noiseChk').addEventListener('change', () => {
   settings.noise = $('noiseChk').checked; saveSettings(); refreshChoices();
 });
 function refreshChoices() {
-  for (const b of $('bellStyles').querySelectorAll('.pick')) b.classList.toggle('selected', b.dataset.key === settings.bellSet);
-  for (const b of $('noiseTypes').querySelectorAll('.pick')) b.classList.toggle('selected', b.dataset.key === settings.noiseType);
+  const mark = (b, on) => { b.classList.toggle('selected', on); b.setAttribute('aria-pressed', on); };
+  for (const b of $('bellStyles').querySelectorAll('.pick')) mark(b, b.dataset.key === settings.bellSet);
+  for (const b of $('noiseTypes').querySelectorAll('.pick')) mark(b, b.dataset.key === settings.noiseType);
   $('noiseTypes').classList.toggle('off', !settings.noise);
   $('noiseVolumeRow').classList.toggle('off', !settings.noise);
 }
 
+// Test bells: a round button per bell showing its stage number (a bell icon for the closing bell)
 Object.entries(BELL_LABELS).forEach(([key, label]) => {
+  const [num, name] = label.includes(' · ') ? label.split(' · ') : ['', label];
   const b = document.createElement('button');
-  b.innerHTML = `<span class="icon">▶</span> ${label}`;
+  b.setAttribute('aria-label', `Play ${label}`);
+  b.innerHTML = `<span class="tb-dot">${num ? `<span class="tb-n">${num}</span>`
+                                            : '<svg class="i tb-n" aria-hidden="true"><use href="#i-bell"/></svg>'}
+      <svg class="i tb-stop" aria-hidden="true"><use href="#i-stop"/></svg></span><span>${name}</span>`;
   b.addEventListener('click', () => togglePreview(b, key));
   ui.testBells.appendChild(b);
 });
@@ -1171,12 +1595,27 @@ $('resetBtn').addEventListener('click', () => {
   buildSettingsUI();
   onSettingsChanged();
 });
-ui.settingsBtn.addEventListener('click', () => { ui.settings.hidden = false; });
-$('closeSettings').addEventListener('click', () => {
+const mainEl = document.querySelector('main');
+function openSettings() {
+  ui.settings.hidden = false;
+  mainEl.inert = true;                 // the timer underneath can't be tapped or tabbed to
+  ui.settings.focus({ preventScroll: true });   // keyboard focus starts inside the sheet
+}
+function closeSettings() {
+  if (ui.settings.hidden) return;
   ui.settings.hidden = true;
+  mainEl.inert = false;
   stopPreview(1);
   if (session.state !== 'running') stopNoise(1);
-});
+  ui.settingsBtn.focus({ preventScroll: true });
+}
+ui.settingsBtn.addEventListener('click', openSettings);
+$('closeSettings').addEventListener('click', closeSettings);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSettings(); });
+// a hairline under the header once the page scrolls beneath it
+ui.settings.addEventListener('scroll', () => {
+  $('sheetBar').classList.toggle('scrolled', ui.settings.scrollTop > 4);
+}, { passive: true });
 
 buildSettingsUI();
 onSettingsChanged();
