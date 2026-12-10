@@ -1,0 +1,1754 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<title>Stillness · Simple</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #000;
+    --fg: #9696a2;           /* body text */
+    --fg-strong: #cdcdd5;    /* headings and values */
+    --muted: #686874;        /* secondary text: dim, but still readable */
+    --dim: #3a3a44;          /* decoration only */
+    --line: rgba(255,255,255,.07);
+    --line-strong: rgba(255,255,255,.12);
+    --card: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,.015));
+    --accent: #b8955a;
+    --accent-hi: #dcc08e;
+    --accent-soft: rgba(184,149,90,.13);
+    --danger: #d08a78;
+    --danger-line: #8a4a3a;
+    --radius: 1rem;
+    --ease: cubic-bezier(.22,.61,.36,1);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; background: var(--bg); color: var(--fg);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body { touch-action: manipulation; -webkit-user-select: none; user-select: none; }
+  button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+  :focus-visible { outline: 2px solid rgba(184,149,90,.7); outline-offset: 3px; }
+  .sprite { position: absolute; width: 0; height: 0; overflow: hidden; }
+  .i {   /* line icons, drawn from the sprite at the top of <body> */
+    width: 1.25em; height: 1.25em; flex: none; vertical-align: middle;
+    fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round;
+  }
+
+  /* A faint warm light from above and a cool one from below: depth without brightness. */
+  body::before {
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    background:
+      radial-gradient(44rem 30rem at 50% -8rem, rgba(184,149,90,.075), transparent 70%),
+      radial-gradient(40rem 26rem at 50% calc(100% + 8rem), rgba(110,105,160,.06), transparent 70%);
+  }
+
+  main {
+    position: relative;
+    min-height: 100vh; min-height: 100svh;
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    padding: max(2.25rem, env(safe-area-inset-top)) 1.5rem max(1.25rem, env(safe-area-inset-bottom));
+  }
+  .display { flex: 1; width: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .6rem; text-align: center; }
+
+  /* Stage indicator: the current stage stretches into a lit pill */
+  .dots { display: flex; gap: .45rem; margin-bottom: .5rem; }
+  .dot { width: .42rem; height: .42rem; border-radius: 1rem; background: #2a2a32; transition: width .6s var(--ease), background .6s, box-shadow .6s; }
+  .dot.done { background: rgba(184,149,90,.45); }
+  .dot.now { width: 1.5rem; background: var(--accent); box-shadow: 0 0 12px rgba(184,149,90,.55); }
+
+  #stageName { font-size: clamp(1.2rem, 5vw, 1.55rem); font-weight: 300; letter-spacing: .015em; color: var(--fg-strong); min-height: 1.4em; transition: color .8s; }
+  body.done #stageName { color: var(--accent-hi); }
+
+  #time {
+    font-size: clamp(4.5rem, 24vw, 9rem); font-weight: 200; line-height: 1; letter-spacing: -.01em;
+    font-variant-numeric: tabular-nums; color: var(--fg-strong); transition: opacity .6s;
+  }
+  @supports ((-webkit-background-clip: text) or (background-clip: text)) {
+    #time {   /* lit softly from above */
+      background: linear-gradient(180deg, #e2e2e8 10%, #8a8a96 100%);
+      -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+  }
+  body.paused #time { opacity: .45; animation: paused 2.8s ease-in-out infinite; }
+  @keyframes paused { 50% { opacity: .25; } }
+
+  #sub {
+    font-size: .85rem; line-height: 1.3; letter-spacing: .03em; font-variant-numeric: tabular-nums;
+    padding: .38rem .9rem; border-radius: 2rem; border: 1px solid var(--line); background: rgba(255,255,255,.025);
+    min-height: calc(1.3em + .76rem + 2px);
+  }
+  #sub:empty { visibility: hidden; }
+
+  /* The home dial folds away while a session runs */
+  .dial-wrap {
+    display: grid; grid-template-rows: 1fr; width: 100%;
+    transition: grid-template-rows .6s var(--ease), opacity .5s .1s, visibility 0s;
+  }
+  .dial-wrap > div { min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: .35rem; }
+  body.active .dial-wrap {
+    grid-template-rows: 0fr; opacity: 0; visibility: hidden;
+    transition: grid-template-rows .6s var(--ease), opacity .3s, visibility 0s .6s;
+  }
+
+  /* Total-time dial: a ruler you drag under a fixed pointer */
+  .dial {
+    position: relative; width: min(86vw, 22rem); height: 4.4rem; margin: 0 auto;
+    overflow: hidden; touch-action: pan-y; cursor: grab; outline: none;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 26%, #000 74%, transparent);
+            mask-image: linear-gradient(90deg, transparent, #000 26%, #000 74%, transparent);
+  }
+  .dial.dragging { cursor: grabbing; }
+  .dial-track { position: absolute; left: 0; top: 0; bottom: 0; will-change: transform; }
+  .tick { position: absolute; top: .5rem; width: 1px; height: .65rem; margin-left: -.5px; background: rgba(255,255,255,.18); }
+  .tick.major { height: 1.15rem; background: rgba(255,255,255,.42); }
+  .tick[data-label]::after {
+    content: attr(data-label); position: absolute; top: 1.55rem; left: 50%; transform: translateX(-50%);
+    font-size: .9rem; color: var(--muted); font-variant-numeric: tabular-nums;
+    transition: color .25s, transform .25s var(--ease);
+  }
+  .tick.on::after { color: var(--accent-hi); transform: translateX(-50%) scale(1.2); }
+  .dial-pointer {
+    position: absolute; left: 50%; top: .3rem; width: 2px; height: 1.55rem; margin-left: -1px; border-radius: 2px;
+    background: var(--accent); box-shadow: 0 0 10px rgba(184,149,90,.7);
+  }
+  .dial-pointer::before {
+    content: ""; position: absolute; left: 50%; top: -.2rem; width: .45rem; height: .45rem; margin-left: -.225rem;
+    border-radius: 50%; background: var(--accent-hi); box-shadow: 0 0 8px rgba(220,192,142,.8);
+  }
+  .dial:focus-visible .dial-pointer { box-shadow: 0 0 0 3px rgba(184,149,90,.35), 0 0 10px rgba(184,149,90,.7); }
+  #homeDial { margin-top: 1rem; }
+  #dialHint { display: flex; align-items: center; gap: .4rem; font-size: .78rem; letter-spacing: .04em; color: var(--muted); }
+  #dialHint .i { width: 1rem; height: 1rem; }
+
+  .controls { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 1rem; padding-bottom: .25rem; }
+
+  /* Start / Pause: a round button whose rim is a ring of the session's stages */
+  .orb { position: relative; display: grid; place-items: center; }
+  .orb::before {   /* soft light around the button; breathes slowly during a session */
+    content: ""; position: absolute; inset: -16%; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(closest-side, rgba(184,149,90,.15), rgba(184,149,90,.05) 55%, transparent);
+    opacity: .6; transition: opacity 1.5s;
+  }
+  body.active .orb::before { opacity: 1; animation: breathe 10s ease-in-out infinite; }
+  body.paused .orb::before { opacity: .35; animation: none; }
+  @keyframes breathe { 0%, 100% { transform: scale(.92); opacity: .6; } 50% { transform: scale(1.04); opacity: 1; } }
+  .orb::after {   /* ripples outward as the closing bell rings */
+    content: ""; position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+    border: 1px solid var(--accent); opacity: 0;
+  }
+  body.done .orb::after { animation: ripple 4.3s var(--ease) 3; }
+  @keyframes ripple { from { transform: scale(1); opacity: .6; } to { transform: scale(1.45); opacity: 0; } }
+
+  #startBtn {
+    position: relative; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+    width: min(60vw, 14.5rem); width: min(60vw, 14.5rem, 34svh); aspect-ratio: 1;
+    background: radial-gradient(circle at 50% 28%, #18181d, #0c0c0f 58%, #070709);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), inset 0 -18px 40px rgba(0,0,0,.55), 0 30px 60px -30px #000;
+    color: var(--fg-strong);
+    transition: transform .25s var(--ease);
+  }
+  #startBtn:active { transform: scale(.97); }
+  #startBtn::after {   /* thin inner ring, like the app icon */
+    content: ""; position: absolute; inset: 12%; border-radius: 50%; border: 1px solid rgba(184,149,90,.14); pointer-events: none;
+  }
+  .ring { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; transition: opacity .6s; }
+  .ring-track path { fill: none; stroke: rgba(184,149,90,.3); stroke-width: 1.5; stroke-linecap: round; transition: stroke .3s; }
+  .ring-fill path { fill: none; stroke: var(--accent); stroke-width: 1.9; stroke-linecap: round; }
+  .ring-head { fill: #f0dcb4; opacity: 0; transition: opacity .6s; }
+  /* Hold to pause: an inner ring fills while the button is held */
+  #startBtn { -webkit-touch-callout: none; }
+  .hold-ring { fill: none; stroke: var(--accent-hi); stroke-width: 2; stroke-linecap: round;
+               stroke-dasharray: 289; stroke-dashoffset: 289; opacity: 0; transform: rotate(-90deg); transform-origin: 60px 60px;
+               transition: stroke-dashoffset .25s ease-out, opacity .25s; }
+  body.holding .hold-ring { stroke-dashoffset: 0; opacity: .9; transition: stroke-dashoffset 1s linear, opacity .15s; }
+  body.active .ring-head { opacity: 1; }
+  body.paused .ring { opacity: .5; }
+  .start-face { position: relative; display: flex; flex-direction: column; align-items: center; gap: .6rem; }
+  .start-icon { width: 1.9rem; height: 1.9rem; color: var(--accent-hi); }
+  .st-pause, body.active:not(.paused) .st-play { display: none; }
+  body.active:not(.paused) .st-pause { display: inline; }
+  #startLabel { font-size: .9rem; letter-spacing: .26em; text-transform: uppercase; padding-left: .26em; }
+
+  .slot { display: grid; place-items: center; width: 100%; }
+  .slot > * { grid-area: 1 / 1; }
+
+  #stopBtn {
+    position: relative; overflow: hidden;
+    width: min(78vw, 19rem); height: 3.75rem; border-radius: 2rem;
+    display: flex; align-items: center; justify-content: center; gap: .6rem;
+    background: rgba(255,255,255,.025); border: 1px solid var(--line-strong);
+    font-size: 1.02rem; letter-spacing: .04em; color: var(--fg);
+    transition: opacity .5s, visibility 0s, border-color .3s, color .3s, background .3s;
+  }
+  #stopBtn .i { width: .95rem; height: .95rem; }
+  #stopBtn:disabled { opacity: 0; visibility: hidden; transition: opacity .3s, visibility 0s .3s; }
+  #stopBtn.armed { border-color: var(--danger-line); color: var(--danger); background: rgba(208,138,120,.07); }
+  #stopBtn.armed::after {   /* drains away: the time left to tap again */
+    content: ""; position: absolute; left: 25%; right: 25%; bottom: .5rem; height: 2px; border-radius: 2px;
+    background: currentColor; opacity: .55; transform-origin: left; animation: countdown 3s linear forwards;
+  }
+  @keyframes countdown { to { transform: scaleX(0); } }
+
+  #settingsBtn {
+    display: inline-flex; align-items: center; gap: .5rem; padding: .65rem 1.1rem; border: 0; border-radius: 2rem;
+    background: none; color: var(--muted); font-size: .9rem; letter-spacing: .05em;
+    transition: color .3s, background .3s, opacity .4s, visibility 0s;
+  }
+  #settingsBtn .i { width: 1.1rem; height: 1.1rem; }
+  body.active #settingsBtn { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .4s, visibility 0s .4s; }
+  #wakeNote { font-size: .75rem; color: var(--muted); min-height: 1em; }
+
+  /* Short phones: tighten so everything fits without scrolling */
+  @media (max-height: 760px) {
+    main { padding-top: max(1.25rem, env(safe-area-inset-top)); }
+    .display { gap: .45rem; }
+    #time { font-size: clamp(3.75rem, 19vw, 7rem); }
+    #homeDial { margin-top: .4rem; }
+    .controls { gap: .7rem; }
+    #stopBtn { height: 3.3rem; }
+  }
+
+  /* Settings sheet: slides up over the timer */
+  #settings {
+    position: fixed; inset: 0; z-index: 10; overflow-y: auto; overscroll-behavior: contain;
+    background: radial-gradient(42rem 26rem at 50% -10rem, rgba(184,149,90,.06), transparent 70%), #060608;
+    transition: opacity .35s var(--ease), transform .45s var(--ease);
+    transition: opacity .35s var(--ease), transform .45s var(--ease), display .45s allow-discrete;
+  }
+  #settings[hidden] { display: none; opacity: 0; transform: translateY(1.25rem); }
+  #settings:focus { outline: none; }
+  @starting-style { #settings { opacity: 0; transform: translateY(1.25rem); } }
+
+  .sheet-bar {   /* stays on top while you scroll, so Done is always in reach */
+    position: sticky; top: 0; z-index: 2;
+    padding: max(.9rem, env(safe-area-inset-top)) 1.25rem .8rem;
+    background: rgba(6,6,8,.75);
+    -webkit-backdrop-filter: blur(18px) saturate(150%); backdrop-filter: blur(18px) saturate(150%);
+    border-bottom: 1px solid transparent; transition: border-color .3s;
+  }
+  .sheet-bar.scrolled { border-bottom-color: var(--line); }
+  .sheet-bar > div { max-width: 30rem; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; }
+  .sheet-bar h2 { margin: 0; font-size: 1.45rem; font-weight: 300; letter-spacing: .01em; color: var(--fg-strong); }
+  #closeSettings {
+    padding: .5rem 1.25rem; border-radius: 2rem; border: 1px solid rgba(184,149,90,.35);
+    background: var(--accent-soft); color: var(--accent-hi); font-size: .95rem; font-weight: 500; letter-spacing: .02em;
+    transition: transform .2s var(--ease), background .3s;
+  }
+  #closeSettings:active { transform: scale(.95); background: rgba(184,149,90,.22); }
+
+  .sheet { max-width: 30rem; margin: 0 auto; padding: 0 1.25rem max(2rem, env(safe-area-inset-bottom)); }
+  .sheet h3 {
+    display: flex; align-items: center; gap: .55rem; margin: 1.75rem .25rem .7rem;
+    font-size: .72rem; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--muted);
+  }
+  .sheet h3:first-child { margin-top: .75rem; }
+  .sheet h3 .i { width: 1rem; height: 1rem; color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 0 1.1rem; }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 3.75rem; padding: .8rem 0; border-bottom: 1px solid var(--line); }
+  .card .row:last-child, .row.flush { border-bottom: 0; }
+  .row > label, .row > span:first-child { flex: 1; color: var(--fg-strong); }
+  .row small { display: block; margin-top: .2rem; font-size: .8rem; line-height: 1.35; color: var(--muted); }
+  .total { flex: none; font-size: 1.2rem; font-variant-numeric: tabular-nums; color: var(--accent-hi); }
+  .note { display: block; padding: .65rem .25rem 0; font-size: .8rem; line-height: 1.4; color: var(--muted); }
+  .gap-top { margin-top: .55rem; }
+
+  /* How it's split: a bar of the stages, each a shade lighter, and − / + steppers */
+  .split-bar { display: flex; gap: 4px; height: .45rem; margin: 1.1rem 0 .3rem; }
+  .split-bar span { flex: 0 0 0; min-width: 0; border-radius: 1rem; background: var(--accent); transition: flex-grow .5s var(--ease); }
+  .stage-dot { display: inline-block; width: .5rem; height: .5rem; margin-right: .65rem; border-radius: 50%; background: var(--accent); vertical-align: .1em; }
+  .stepper { flex: none; display: flex; align-items: center; border: 1px solid var(--line-strong); border-radius: 2rem; background: rgba(0,0,0,.3); transition: border-color .3s; }
+  .stepper:focus-within { border-color: rgba(184,149,90,.5); }
+  .stepper button { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--fg); transition: background .2s, color .2s; }
+  .stepper button:active { background: var(--accent-soft); color: var(--accent-hi); }
+  .stepper .i { width: 1.05rem; height: 1.05rem; }
+  .stepper input {
+    width: 3rem; padding: 0; border: 0; background: none; outline: none; text-align: center;
+    font: inherit; font-size: 1.05rem; color: var(--fg-strong); font-variant-numeric: tabular-nums;
+    -moz-appearance: textfield; appearance: textfield;
+  }
+  .stepper input::-webkit-inner-spin-button, .stepper input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+
+  /* On/off switch (a styled checkbox) */
+  .switch {
+    -webkit-appearance: none; appearance: none; flex: none; position: relative; margin: 0; cursor: pointer;
+    width: 3.1rem; height: 1.85rem; border-radius: 1rem;
+    background: #1c1c22; border: 1px solid var(--line-strong);
+    transition: background .3s, border-color .3s, box-shadow .3s;
+  }
+  .switch::before {
+    content: ""; position: absolute; top: 50%; left: .2rem; width: 1.35rem; height: 1.35rem; border-radius: 50%;
+    background: #74747f; box-shadow: 0 2px 4px rgba(0,0,0,.5);
+    transform: translateY(-50%); transition: transform .3s var(--ease), background .3s;
+  }
+  .switch:checked { background: rgba(184,149,90,.32); border-color: rgba(184,149,90,.55); box-shadow: 0 0 14px -2px rgba(184,149,90,.4); }
+  .switch:checked::before { transform: translate(1.22rem, -50%); background: #ecd6ab; }
+
+  /* Sliders: gold up to the thumb (JS keeps --fill in step for WebKit) */
+  input[type=range] {
+    --fill: 50%;
+    -webkit-appearance: none; appearance: none; width: 100%; height: 1.9rem; margin: 0; background: none; cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 4px; border-radius: 4px;
+    background: linear-gradient(90deg, var(--accent) var(--fill), rgba(255,255,255,.1) var(--fill));
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 1.35rem; height: 1.35rem; margin-top: calc(2px - .675rem); border: 0; border-radius: 50%;
+    background: #ecd6ab; box-shadow: 0 0 0 5px rgba(184,149,90,.16), 0 2px 6px rgba(0,0,0,.6); transition: box-shadow .2s;
+  }
+  input[type=range]:active::-webkit-slider-thumb { box-shadow: 0 0 0 8px rgba(184,149,90,.22), 0 2px 6px rgba(0,0,0,.6); }
+  input[type=range]:focus-visible { outline: none; }
+  input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 6px rgba(184,149,90,.45); }
+  input[type=range]::-moz-range-track { height: 4px; border-radius: 4px; background: rgba(255,255,255,.1); }
+  input[type=range]::-moz-range-progress { height: 4px; border-radius: 4px; background: var(--accent); }
+  input[type=range]::-moz-range-thumb {
+    width: 1.35rem; height: 1.35rem; border: 0; border-radius: 50%;
+    background: #ecd6ab; box-shadow: 0 0 0 5px rgba(184,149,90,.16), 0 2px 6px rgba(0,0,0,.6);
+  }
+  .slider-row { gap: .85rem; }
+  .slider-row > label { flex: none; }
+  .slider-row > .i { width: 1.2rem; height: 1.2rem; color: var(--muted); }
+
+  /* Chime and noise choices: cards with a radio dot and a round ▶ preview */
+  .choices { display: flex; flex-direction: column; gap: .55rem; transition: opacity .3s, filter .3s; }
+  .choices.off { opacity: .4; filter: saturate(.4); }
+  .choice {
+    display: flex; align-items: center; background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    transition: border-color .3s, background .3s, box-shadow .3s;
+  }
+  .choice:has(.selected) {
+    border-color: rgba(184,149,90,.5);
+    background: linear-gradient(180deg, rgba(184,149,90,.11), rgba(184,149,90,.035));
+    box-shadow: 0 12px 30px -20px rgba(184,149,90,.6);
+  }
+  .choice .pick { flex: 1; display: flex; align-items: center; gap: .9rem; padding: .9rem 1rem; border: 0; background: none; text-align: left; color: var(--fg-strong); }
+  .choice .pick small { display: block; margin-top: .2rem; font-size: .8rem; line-height: 1.35; color: var(--muted); }
+  .radio { flex: none; position: relative; width: 1.15rem; height: 1.15rem; border-radius: 50%; border: 1.5px solid #4a4a55; transition: border-color .3s, box-shadow .3s; }
+  .radio::after { content: ""; position: absolute; inset: .17rem; border-radius: 50%; background: var(--accent-hi); transform: scale(0); transition: transform .3s var(--ease); }
+  .pick.selected .radio { border-color: var(--accent); box-shadow: 0 0 10px rgba(184,149,90,.45); }
+  .pick.selected .radio::after { transform: scale(1); }
+  .choice .preview {
+    flex: none; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; margin-right: .75rem; padding: 0;
+    border: 1px solid var(--line-strong); border-radius: 50%; background: rgba(255,255,255,.03); color: var(--fg);
+    transition: border-color .3s, color .3s, background .3s;
+  }
+  .preview .i { width: 1rem; height: 1rem; }
+  .choice .preview.playing { border-color: var(--accent); color: var(--accent-hi); background: var(--accent-soft); animation: sounding 1.8s ease-out infinite; }
+  @keyframes sounding { 0% { box-shadow: 0 0 0 0 rgba(184,149,90,.35); } 70%, 100% { box-shadow: 0 0 0 8px rgba(184,149,90,0); } }
+  .ic-stop, .playing .ic-play { display: none; }
+  .playing .ic-stop { display: inline; }
+
+  /* Test bells: one round button per bell */
+  .bells { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; }
+  .bells button {
+    display: flex; flex-direction: column; align-items: center; gap: .55rem; padding: .9rem .3rem .8rem;
+    background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+    font-size: .76rem; line-height: 1.25; color: var(--fg);
+    transition: border-color .3s, color .3s;
+  }
+  .tb-dot {
+    display: grid; place-items: center; width: 2.5rem; height: 2.5rem; border-radius: 50%;
+    border: 1px solid rgba(184,149,90,.35); color: var(--accent-hi); font-size: 1rem; font-variant-numeric: tabular-nums;
+    transition: background .3s, border-color .3s;
+  }
+  .tb-dot .i { width: 1.05rem; height: 1.05rem; }
+  .tb-stop, .playing .tb-n { display: none; }
+  .playing .tb-stop { display: inline; }
+  .bells button.playing { border-color: rgba(184,149,90,.5); color: var(--fg-strong); }
+  .bells button.playing .tb-dot { border-color: var(--accent); background: var(--accent-soft); animation: sounding 1.8s ease-out infinite; }
+
+  #resetBtn {
+    display: flex; align-items: center; justify-content: center; gap: .55rem; width: 100%; margin-top: 2rem; padding: .95rem;
+    border: 1px solid var(--line); border-radius: var(--radius); background: none; color: var(--muted); font-size: .92rem;
+    transition: color .3s, border-color .3s;
+  }
+  #resetBtn .i { width: 1.05rem; height: 1.05rem; }
+  #resetBtn:active { color: var(--danger); border-color: var(--danger-line); }
+  .sheet-foot {
+    display: flex; flex-direction: column; align-items: center; gap: .6rem; margin: 2.25rem 0 .25rem; padding-left: .3em;
+    font-size: .7rem; letter-spacing: .3em; text-transform: uppercase; color: var(--dim);
+  }
+  .sheet-foot svg { width: 1.75rem; height: 1.75rem; opacity: .7; }
+
+  @media (hover: hover) {
+    #settingsBtn:hover { color: var(--fg-strong); background: rgba(255,255,255,.04); }
+    #stopBtn:not(:disabled):not(.armed):hover { border-color: rgba(255,255,255,.22); color: var(--fg-strong); }
+    #startBtn:hover .ring-track path { stroke: rgba(184,149,90,.4); }
+    .choice:hover, .bells button:hover { border-color: rgba(255,255,255,.14); }
+    .choice .preview:hover, .stepper button:hover { color: var(--fg-strong); }
+    #resetBtn:hover { color: var(--fg); border-color: var(--line-strong); }
+  }
+  @media (hover: hover) { .choice:has(.selected):hover { border-color: rgba(184,149,90,.6); } }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M8 6.3v11.4a1.2 1.2 0 0 0 1.84 1.02l9.1-5.7a1.2 1.2 0 0 0 0-2.04l-9.1-5.7A1.2 1.2 0 0 0 8 6.3z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><rect x="6.5" y="5" width="3.6" height="14" rx="1.2"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.2"/></g></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect fill="currentColor" stroke="none" x="6.5" y="6.5" width="11" height="11" rx="2.2"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 8h8M16 8h4M4 16h3M11 16h9"/><circle cx="14" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></symbol>
+  <symbol id="i-split" viewBox="0 0 24 24"><path stroke-width="2.6" d="M4.5 12h3.5M11.5 12h1.5M16.5 12h3"/></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M7 3.5h10M7 20.5h10M8 3.5c0 4 1.6 5.6 4 8.5-2.4 2.9-4 4.5-4 8.5M16 3.5c0 4-1.6 5.6-4 8.5 2.4 2.9 4 4.5 4 8.5"/></symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3z"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4.5 9.5h3l4.5-4v13l-4.5-4h-3zM15.5 9a4.2 4.2 0 0 1 0 6M18.2 6.3a8 8 0 0 1 0 11.4"/></symbol>
+  <symbol id="i-bowl" viewBox="0 0 24 24"><path d="M3.5 12h17M4.6 12a7.4 7.4 0 0 0 14.8 0M9.5 20.5h5M8.6 7.8c1.15-1.1 2.25-1.1 3.4 0s2.25 1.1 3.4 0"/></symbol>
+  <symbol id="i-wave" viewBox="0 0 24 24"><path d="M2.5 12c1.6 0 1.6-5 3.2-5s1.6 10 3.2 10 1.6-10 3.2-10 1.6 10 3.2 10 1.6-10 3.2-10 1.6 5 3.2 5"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-reset" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 4.5V9H9"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6.5 12h11"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M6.5 12h11M12 6.5v11"/></symbol>
+  <symbol id="i-drag" viewBox="0 0 24 24"><path d="M8 8l-4 4 4 4M16 8l4 4-4 4"/></symbol>
+</svg>
+
+<main>
+  <div class="display">
+    <div class="dots" id="dots" aria-hidden="true"></div>
+    <div id="stageName" aria-live="polite">Ready</div>
+    <div id="time">15:00</div>
+    <div id="sub"></div>
+    <div class="dial-wrap"><div>
+      <div id="homeDial"></div>
+      <div id="dialHint"><svg class="i" aria-hidden="true"><use href="#i-drag"/></svg>Drag to choose your time</div>
+    </div></div>
+  </div>
+  <div class="controls">
+    <div class="orb">
+      <button id="startBtn">
+        <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+          <defs>
+            <filter id="ringGlow" filterUnits="userSpaceOnUse" x="-10" y="-10" width="140" height="140">
+              <feGaussianBlur stdDeviation="1.8" result="blur"/>
+              <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+            </filter>
+          </defs>
+          <g class="ring-track" id="ringTrack"></g>
+          <g class="ring-fill" id="ringFill" filter="url(#ringGlow)"></g>
+          <circle class="ring-head" id="ringHead" r="2.6" cx="60" cy="3" filter="url(#ringGlow)"/>
+          <circle class="hold-ring" r="46" cx="60" cy="60"/>
+        </svg>
+        <span class="start-face">
+          <svg class="i start-icon" aria-hidden="true"><use class="st-play" href="#i-play"/><use class="st-pause" href="#i-pause"/></svg>
+          <span id="startLabel">Start</span>
+        </span>
+      </button>
+    </div>
+    <div class="slot">   <!-- Settings when idle, Stop during a session: the big button never moves -->
+      <button id="settingsBtn"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg>Settings</button>
+      <button id="stopBtn" disabled><svg class="i" aria-hidden="true"><use href="#i-stop"/></svg><span id="stopLabel">Stop</span></button>
+    </div>
+    <div id="wakeNote"></div>
+  </div>
+</main>
+
+<section id="settings" hidden role="dialog" aria-modal="true" aria-labelledby="settingsTitle" tabindex="-1">
+  <header class="sheet-bar" id="sheetBar">
+    <div>
+      <h2 id="settingsTitle">Settings</h2>
+      <button id="closeSettings">Done</button>
+    </div>
+  </header>
+  <div class="sheet">
+    <h3><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg>Session length (minutes)</h3>
+    <div class="card">
+      <div class="row flush">
+        <span>Total<small>Set it with the dial on the main screen</small></span>
+        <span class="total" id="totalLabel"></span>
+      </div>
+      <div class="split-bar" id="splitBar" aria-hidden="true"></div>
+      <div id="durationRows"></div>
+    </div>
+    <small class="note">Optional: edit a stage to change its share of the total.</small>
+
+    <h3><svg class="i" aria-hidden="true"><use href="#i-hourglass"/></svg>Session</h3>
+    <div class="card">
+      <div class="row">
+        <label for="settleChk">Settle-in delay<small>10 seconds of silence before the first bell</small></label>
+        <input type="checkbox" class="switch" id="settleChk">
+      </div>
+    </div>
+
+    <h3><svg class="i" aria-hidden="true"><use href="#i-volume"/></svg>Volume</h3>
+    <div class="card">
+      <div class="row slider-row">
+        <svg class="i" aria-hidden="true"><use href="#i-speaker"/></svg>
+        <input type="range" id="volume" min="0.15" max="1" step="0.01" aria-label="Volume">
+        <svg class="i" aria-hidden="true"><use href="#i-volume"/></svg>
+      </div>
+    </div>
+
+    <h3><svg class="i" aria-hidden="true"><use href="#i-bowl"/></svg>Chime</h3>
+    <div class="choices" id="bellStyles"></div>
+
+    <h3><svg class="i" aria-hidden="true"><use href="#i-wave"/></svg>Background noise</h3>
+    <div class="card">
+      <div class="row">
+        <label for="noiseChk">Play during session<small>Fades in at the start and out at the end</small></label>
+        <input type="checkbox" class="switch" id="noiseChk">
+      </div>
+    </div>
+    <div class="choices gap-top" id="noiseTypes"></div>
+    <div class="card choices gap-top" id="noiseVolumeRow">
+      <div class="row slider-row">
+        <label for="noiseVolume">Noise volume</label>
+        <input type="range" id="noiseVolume" min="0" max="1" step="0.01">
+      </div>
+    </div>
+
+    <h3><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg>Test bells</h3>
+    <div class="bells" id="testBells"></div>
+
+    <button id="resetBtn"><svg class="i" aria-hidden="true"><use href="#i-reset"/></svg>Reset to defaults</button>
+    <footer class="sheet-foot">
+      <svg viewBox="0 0 512 512" aria-hidden="true">
+        <circle cx="256" cy="256" r="150" fill="none" stroke="#b8955a" stroke-width="22"/>
+        <circle cx="256" cy="256" r="104" fill="none" stroke="#b8955a" stroke-width="5" opacity=".45"/>
+        <circle cx="256" cy="256" r="12" fill="#b8955a"/>
+      </svg>
+      Stillness
+    </footer>
+  </div>
+</section>
+
+<script>
+'use strict';
+
+/* ==========================================================================
+   BELL SOUNDS — tweak these to taste.
+   Every chime is a real recording from the sounds/ folder.
+
+     sample         the audio file
+     rate           playback speed; also sets the pitch (1 = as recorded,
+                    0.89 = a whole tone lower, 1.12 = a whole tone higher).
+                    Slower also rings longer.
+     gain           loudness of this bell (0–1)
+     strikes        how many times it plays
+     strikeGap      seconds between strikes
+     repeatVelocity loudness of strikes after the first (relative)
+
+   Each stage is pitched one step higher than the last so you can tell them apart.
+   ========================================================================== */
+const BELL_LABELS = {
+  stage1: '1 · Breathing', stage2: '2 · Mind wandering', stage3: '3 · Body scan', closing: 'Closing',
+};
+
+/* Tibetan bell: a small bell struck with a wooden stick, note B.
+   Source: "Bright Tibetan Bell Ding B Note - cleaner" by steaq, Freesound
+   https://freesound.org/people/steaq/sounds/346328/ — CC0 (public domain). */
+const TIBETAN_BELLS = {
+  stage1: { rate: 0.794, gain: 0.45, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 }, // G
+  stage2: { rate: 0.891, gain: 0.44, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 }, // A
+  stage3: { rate: 1.000, gain: 0.42, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 }, // B
+};
+
+/* Singing bowl (sounds/meditation-bowl.wav): a large Indian singing bowl, soft stick.
+   Source: "Singing Bowl - Soft Stick Meditative Hit" by Rimych, Freesound
+   https://freesound.org/people/Rimych/sounds/616335/ — CC0 (public domain). */
+const BOWL_BELLS = {
+  stage1: { rate: 0.891, gain: 0.16, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 },
+  stage2: { rate: 1.000, gain: 0.16, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 },
+  stage3: { rate: 1.122, gain: 0.15, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 },
+};
+
+/* Deep bowl (sounds/deep-bowl.wav): a Tibetan singing bowl, soft mallet.
+   Source: "Singing Bowl (Deep Sound).wav" by BuddhasSoundOfSilence, Freesound
+   https://freesound.org/people/BuddhasSoundOfSilence/sounds/521549/ — CC0 (public domain). */
+const DEEP_BELLS = {
+  stage1: { rate: 0.891, gain: 0.24, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 },
+  stage2: { rate: 1.000, gain: 0.24, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 },
+  stage3: { rate: 1.122, gain: 0.23, strikes: 1, strikeGap: 5, repeatVelocity: 0.7 },
+};
+
+/* "Session ended" sound, the same whichever style is picked: one strike from the
+   closing-bells recording (1.8–6 s), struck three times like a person would —
+   each strike lands while the last is still ringing, slightly uneven, a little softer each time.
+   Source: "wind chimes birds squirrel.wav" by nixonvote, Freesound (a large tubular wind chime)
+   https://freesound.org/people/nixonvote/sounds/516561/ — CC0 (public domain).
+   strikeGap / repeatVelocity can be lists: one value per strike after the first. */
+const CLOSING_SOUND = {
+  sample: 'sounds/closing-bell.wav', rate: 1, gain: 0.28, strikes: 3,
+  strikeGap: [4.0, 4.6], repeatVelocity: [0.8, 0.65],
+  attack: 0.15,   // seconds each strike takes to swell in: softens the chime's sharp "tink"
+  tone: 3500,     // softens the brightness: highest frequencies kept, in Hz (lower = darker)
+  reverb: 0.35,   // amount of soft room echo, so each strike rings out instead of stopping (0 = none)
+};
+/* The closing bell takes on the character of the chosen style: each style can
+   override any of the values above in its `closing`. */
+
+/* Chime styles you can pick in Settings. Add your own here. */
+const BELL_SETS = {
+  tibetan: { label: 'Tibetan bell', desc: 'Small and bright, struck with a wooden stick',
+             sample: 'sounds/tibetan-bell.wav', bells: TIBETAN_BELLS,
+             closing: { rate: 1.00, tone: 5000, reverb: 0.30 } },               // bright, as recorded
+  bowl:    { label: 'Singing bowl', desc: 'Warm and mid-pitched, with a slow shimmer',
+             sample: 'sounds/meditation-bowl.wav', bells: BOWL_BELLS,
+             closing: { rate: 0.94, tone: 2800, reverb: 0.35 } },               // a semitone lower, warmer
+  deep:    { label: 'Deep bowl',    desc: 'Low and long, almost felt more than heard',
+             sample: 'sounds/deep-bowl.wav', bells: DEEP_BELLS,
+             closing: { rate: 0.84, tone: 1600, reverb: 0.45, gain: 0.32 } },   // a minor third lower, dark
+};
+
+/* Emergency fallback, never shown in Settings: a simple synthesized bowl, used only
+   if a recording can't be loaded (e.g. the page was opened as a file, or the
+   file hasn't downloaded yet), so a bell is never silently missed.
+     fundamental  base pitch in Hz;  attack  seconds to full volume;
+     partials[]   overtones: ratio × fundamental, gain, decay (s), beat (Hz of slow "wah-wah") */
+const FALLBACK_BELLS = {
+  stage1: { fundamental: 262, gain: 0.22, attack: 0.06, strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
+            partials: [{ ratio: 1, gain: 1, decay: 18, beat: 0.5 }, { ratio: 2.72, gain: 0.25, decay: 10, beat: 0.9 }] },
+  stage2: { fundamental: 294, gain: 0.21, attack: 0.06, strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
+            partials: [{ ratio: 1, gain: 1, decay: 17, beat: 0.55 }, { ratio: 2.74, gain: 0.24, decay: 9, beat: 0.95 }] },
+  stage3: { fundamental: 330, gain: 0.20, attack: 0.06, strikes: 1, strikeGap: 4, repeatVelocity: 0.7,
+            partials: [{ ratio: 1, gain: 1, decay: 16, beat: 0.45 }, { ratio: 2.70, gain: 0.22, decay: 8, beat: 0.85 }] },
+  closing: { fundamental: 196, gain: 0.22, attack: 0.04, strikes: 3, strikeGap: 5, repeatVelocity: 0.7,
+            partials: [{ ratio: 1, gain: 1, decay: 22, beat: 0.4 }, { ratio: 2.72, gain: 0.30, decay: 12, beat: 0.8 }] },
+};
+// Keys saved by older versions → their replacement.
+const LEGACY_BELL_SETS = { temple: 'tibetan', rin: 'tibetan' };
+
+/* Background noise. `gain` sets each type's level under the chimes. */
+const NOISE_TYPES = {
+  white: { label: 'White', desc: 'Even hiss, like a fan',         gain: 0.07 },
+  pink:  { label: 'Pink',  desc: 'Softer, like steady rain',      gain: 0.11 },
+  brown: { label: 'Brown', desc: 'Deep rumble, like distant surf', gain: 0.16 },
+};
+const NOISE_FADE_IN = 4;     // seconds
+const NOISE_FADE_OUT = 4;
+// Noise volume slider (0–1) → multiplier on the type's gain. Default 0.7 ≈ ×1 (original level), max ×2.
+const noiseVolumeToGain = v => 2 * v * v;
+
+/* ========================== Session structure =========================== */
+const STAGES = [
+  { name: 'Diaphragmatic breathing', defaultMin: 5, bell: 'stage1' },
+  { name: 'Mind wandering',          defaultMin: 3, bell: 'stage2' },
+  { name: 'Body scan',               defaultMin: 7, bell: 'stage3' },
+];
+const CLOSING_BELL = 'closing';
+const SETTLE_SECONDS = 10;
+const LATE_BELL_GRACE = 5;   // if a bell was missed (audio suspended), still ring it if ≤ this many seconds late
+const KEEP_ALIVE = true;     // inaudible tone that discourages the browser from suspending audio in the background
+
+/* ============================== Settings ================================ */
+const STORE_KEY = 'meditation-timer-v1';
+// The volume slider stops here instead of at zero, so a session can never run silent.
+// Matches the slider's min in the HTML.
+const VOLUME_MIN = 0.15;
+const DEFAULTS = {
+  minutes: STAGES.map(s => s.defaultMin), settle: true, volume: 0.5,
+  split: STAGES.map(s => s.defaultMin),   // each stage's share when the total dial is turned
+  bellSet: 'bowl', noise: false, noiseType: 'pink', noiseVolume: 0.7,
+};
+
+function loadSettings() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORE_KEY));
+    if (s && Array.isArray(s.minutes) && s.minutes.length === STAGES.length) {
+      const minutes = s.minutes.map((m, i) => (Number.isFinite(+m) && +m >= 0 ? +m : DEFAULTS.minutes[i]));
+      const splitOk = Array.isArray(s.split) && s.split.length === STAGES.length &&
+                      s.split.every(w => Number.isFinite(+w) && +w >= 0) && s.split.some(w => +w > 0);
+      return {
+        minutes,
+        split: splitOk ? s.split.map(Number) : minutes.slice(),
+        settle: s.settle !== false,
+        volume: Number.isFinite(+s.volume) ? Math.min(1, Math.max(VOLUME_MIN, +s.volume)) : DEFAULTS.volume,
+        bellSet: (() => { const k = LEGACY_BELL_SETS[s.bellSet] || s.bellSet; return k in BELL_SETS ? k : DEFAULTS.bellSet; })(),
+        noise: s.noise === true,
+        noiseType: s.noiseType in NOISE_TYPES ? s.noiseType : DEFAULTS.noiseType,
+        noiseVolume: Number.isFinite(+s.noiseVolume) ? Math.min(1, Math.max(0, +s.noiseVolume)) : DEFAULTS.noiseVolume,
+      };
+    }
+  } catch (e) { /* ignore corrupt storage */ }
+  return structuredClone(DEFAULTS);
+}
+function saveSettings() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(settings)); } catch (e) {}
+}
+let settings = loadSettings();
+
+/* ============================= Audio engine ============================= */
+let ctx = null, master = null, noiseBus = null, noiseBuf = null, keepAlive = null, resuming = false;
+
+const volumeToGain = v => v * v; // perceptual curve
+
+function ensureAudio() {
+  if (!ctx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    ctx = new AC({ latencyHint: 'playback' });
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -6; limiter.knee.value = 6; limiter.ratio.value = 12;
+    limiter.attack.value = 0.003; limiter.release.value = 0.25;
+    master = ctx.createGain();
+    master.gain.value = volumeToGain(settings.volume);
+    master.connect(limiter).connect(ctx.destination);
+    noiseBus = ctx.createGain();   // background noise's own volume, under the master volume
+    noiseBus.gain.value = noiseVolumeToGain(settings.noiseVolume);
+    noiseBus.connect(master);
+
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  // iOS: play through the silent switch (Safari 16.4+)
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
+  if (ctx.state !== 'running') ctx.resume();
+  return ctx;
+}
+
+function startKeepAlive() {
+  if (!KEEP_ALIVE || keepAlive) return;
+  const osc = ctx.createOscillator(), g = ctx.createGain();
+  osc.frequency.value = 20; g.gain.value = 0.0008; // far below audibility
+  osc.connect(g).connect(ctx.destination);
+  osc.start();
+  keepAlive = osc;
+}
+function stopKeepAlive() {
+  if (keepAlive) { try { keepAlive.stop(); } catch (e) {} keepAlive = null; }
+}
+
+/** Strike a bowl once at audio time t. Pushes sources into `sources`, returns end time. */
+function strikeBowl(cfg, t, velocity, bus, sources) {
+  let end = t;
+  for (const p of cfg.partials) {
+    if (!(p.gain > 0)) continue;
+    const f = cfg.fundamental * p.ratio;
+    const beating = p.beat > 0;
+    const peak = p.gain * velocity * (beating ? 0.5 : 1);
+    const stopAt = t + cfg.attack + p.decay + 0.05;
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(peak, t + cfg.attack);
+    env.gain.exponentialRampToValueAtTime(0.0001, t + cfg.attack + p.decay);
+    env.connect(bus);
+
+    for (const freq of beating ? [f, f + p.beat] : [f]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      osc.connect(env);
+      osc.start(t); osc.stop(stopAt);
+      sources.push(osc);
+    }
+    end = Math.max(end, stopAt);
+  }
+  if (cfg.mallet > 0) {
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+    bp.frequency.value = cfg.malletTone; bp.Q.value = 1.2;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(cfg.mallet * velocity, t + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    n.connect(bp).connect(g).connect(bus);
+    n.start(t); n.stop(t + 0.12);
+    sources.push(n);
+  }
+  return end;
+}
+
+/* Soft room echo, made once: a few seconds of gently darkening, fading noise
+   that the convolver blends with the sound, like the ring of a quiet hall. */
+const REVERB_SECONDS = 3.5;
+let reverbNode = null;
+function roomReverb() {
+  if (reverbNode) return reverbNode;
+  const sr = ctx.sampleRate, n = Math.floor(sr * REVERB_SECONDS);
+  const ir = ctx.createBuffer(2, n, sr);
+  for (let c = 0; c < 2; c++) {
+    const d = ir.getChannelData(c);
+    let lp = 0;
+    for (let i = 0; i < n; i++) {
+      const x = i / n;
+      const k = 0.5 - 0.42 * x;          // the echo gets darker as it fades
+      lp += k * ((Math.random() * 2 - 1) - lp);
+      d[i] = lp * Math.exp(-7 * x) * Math.min(1, i / (sr * 0.02));   // ~-60 dB by the end, soft 20 ms onset
+    }
+  }
+  reverbNode = ctx.createConvolver();
+  reverbNode.buffer = ir;              // normalized by the convolver
+  reverbNode.connect(master);
+  return reverbNode;
+}
+
+/* Recorded bells: each file is downloaded once (starting at page load) and
+   decoded once audio is unlocked by the first tap. */
+const sampleData = {};      // url → Promise<ArrayBuffer>
+const sampleLoads = {};     // url → Promise<AudioBuffer>
+const sampleBuffers = {};   // url → AudioBuffer, once ready
+
+function fetchSample(url) {
+  if (!sampleData[url]) {
+    sampleData[url] = fetch(url)
+      .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+      .catch(e => { delete sampleData[url]; throw e; }); // allow a retry later
+  }
+  return sampleData[url];
+}
+
+function loadSample(url) {
+  if (!sampleLoads[url]) {
+    sampleLoads[url] = fetchSample(url)
+      .then(data => new Promise((ok, fail) => ctx.decodeAudioData(data.slice(0), ok, fail)))
+      .then(buf => (sampleBuffers[url] = buf))
+      .catch(e => { delete sampleLoads[url]; throw e; });
+  }
+  return sampleLoads[url];
+}
+
+/** The recordings a chime style needs: its own file plus the closing bell. */
+function setSamples(setKey = settings.bellSet) {
+  const set = BELL_SETS[setKey] || BELL_SETS[DEFAULTS.bellSet];
+  return [set.sample, CLOSING_SOUND.sample];
+}
+
+/** Download a style's recordings ahead of time (no audio needed yet). */
+function prefetchBellSet(setKey = settings.bellSet) {
+  if (location.protocol === 'file:') return;
+  for (const url of setSamples(setKey)) fetchSample(url).catch(() => {});
+}
+
+/** Decode a style's recordings; when they arrive, swap them into a running session. */
+function prepareBellSet(setKey = settings.bellSet) {
+  const missing = setSamples(setKey).filter(url => !sampleBuffers[url]);
+  if (!ctx || !missing.length) return Promise.resolve();
+  return Promise.allSettled(missing.map(loadSample)).then(() => {
+    if (session.state === 'running' && settings.bellSet === setKey) scheduleBells();
+  });
+}
+
+/** What actually plays for a bell: the recording, or the synthesized fallback until it has loaded. */
+function bellSound(key, setKey = settings.bellSet) {
+  const set = BELL_SETS[setKey] || BELL_SETS[DEFAULTS.bellSet];
+  const cfg = key === CLOSING_BELL ? { ...CLOSING_SOUND, ...set.closing } : set.bells[key];
+  const url = key === CLOSING_BELL ? CLOSING_SOUND.sample : set.sample;
+  const buf = sampleBuffers[url];
+  return buf ? { cfg, buf } : { cfg: FALLBACK_BELLS[key], buf: null };
+}
+
+/** Play one strike of a recorded bell at audio time t. Returns end time. */
+function strikeSample(buf, cfg, t, velocity, bus, sources) {
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.playbackRate.value = cfg.rate || 1;
+  const g = ctx.createGain();
+  if (cfg.attack > 0) {                // swell in rather than starting at full volume
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(velocity, t + cfg.attack);
+  } else g.gain.value = velocity;
+  src.connect(g).connect(bus);
+  src.start(t);
+  sources.push(src);
+  return t + buf.duration / (cfg.rate || 1);
+}
+
+/** Ring a bell (possibly several strikes) at audio time `when`. */
+function ringBell(key, when, setKey) {
+  const { cfg, buf } = bellSound(key, setKey);
+  const bus = ctx.createGain();
+  bus.gain.value = cfg.gain;
+  let out = bus;
+  if (cfg.tone) {                      // gentle low-pass: rounds off the brightest overtones
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass'; lp.frequency.value = cfg.tone; lp.Q.value = 0.5;
+    out = bus.connect(lp);
+  }
+  out.connect(master);
+  if (cfg.reverb > 0) {                // a little room echo so the strikes ring out
+    const send = ctx.createGain();
+    send.gain.value = cfg.reverb;
+    out.connect(send).connect(roomReverb());
+  }
+  const sources = [];
+  // strikeGap / repeatVelocity: a single number, or a list with one value per strike after the first
+  const nth = (v, i) => Array.isArray(v) ? v[Math.min(i, v.length - 1)] : v;
+  let end = when, t = when;
+  for (let s = 0; s < cfg.strikes; s++) {
+    if (s > 0) t += nth(cfg.strikeGap, s - 1);
+    const vel = s === 0 ? 1 : nth(cfg.repeatVelocity, s - 1);
+    end = Math.max(end, buf ? strikeSample(buf, cfg, t, vel, bus, sources)
+                            : strikeBowl(cfg, t, vel, bus, sources));
+  }
+  if (cfg.reverb > 0) end += REVERB_SECONDS;   // the echo keeps ringing after the sound ends
+  return { bus, sources, when, end };
+}
+
+/** Cancel a scheduled bell. If it's already sounding, fade it over `fade` seconds. */
+function silenceBell(b, fade = 0) {
+  const now = ctx.currentTime;
+  if (fade > 0 && b.when <= now) {
+    b.bus.gain.cancelScheduledValues(now);
+    b.bus.gain.setValueAtTime(b.bus.gain.value, now);
+    b.bus.gain.linearRampToValueAtTime(0, now + fade);
+    setTimeout(() => silenceBell(b, 0), fade * 1000 + 100);
+    return;
+  }
+  for (const s of b.sources) { try { s.stop(); } catch (e) {} }
+  try { b.bus.disconnect(); } catch (e) {}
+}
+
+/* =========================== Background noise =========================== */
+const noiseBuffers = {};
+let noisePlayer = null;
+
+/** 8 s of looping noise, with the ends crossfaded so the loop has no seam. */
+function noiseBuffer(type) {
+  if (noiseBuffers[type]) return noiseBuffers[type];
+  const sr = ctx.sampleRate, N = sr * 8, F = Math.floor(sr * 0.5);
+  const raw = new Float32Array(N + F);
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0, last = 0;
+  for (let i = 0; i < raw.length; i++) {
+    const w = Math.random() * 2 - 1;
+    if (type === 'pink') {          // Paul Kellet's pink-noise filter
+      b0 = 0.99886 * b0 + w * 0.0555179; b1 = 0.99332 * b1 + w * 0.0750759;
+      b2 = 0.96900 * b2 + w * 0.1538520; b3 = 0.86650 * b3 + w * 0.3104856;
+      b4 = 0.55000 * b4 + w * 0.5329522; b5 = -0.7616 * b5 - w * 0.0168980;
+      raw[i] = b0 + b1 + b2 + b3 + b4 + b5 + b6 + w * 0.5362; b6 = w * 0.115926;
+    } else if (type === 'brown') {  // leaky integrator
+      last = (last + 0.02 * w) / 1.02; raw[i] = last;
+    } else raw[i] = w;
+  }
+  for (let i = 0; i < F; i++) {     // equal-power crossfade of tail into head
+    const a = i / F;
+    raw[i] = raw[i] * Math.sqrt(a) + raw[N + i] * Math.sqrt(1 - a);
+  }
+  let sum = 0;
+  for (let i = 0; i < N; i++) sum += raw[i] * raw[i];
+  const k = 0.25 / Math.sqrt(sum / N); // same loudness (RMS) for every type
+  const buf = ctx.createBuffer(1, N, sr), d = buf.getChannelData(0);
+  for (let i = 0; i < N; i++) d[i] = raw[i] * k;
+  return (noiseBuffers[type] = buf);
+}
+
+function startNoise(type, fadeIn = NOISE_FADE_IN) {
+  stopNoise(0.3);
+  const now = ctx.currentTime;
+  const src = ctx.createBufferSource();
+  src.buffer = noiseBuffer(type); src.loop = true;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0, now);
+  g.gain.linearRampToValueAtTime(NOISE_TYPES[type].gain, now + fadeIn);
+  src.connect(g).connect(noiseBus);
+  src.start(now);
+  noisePlayer = { src, g };
+}
+
+function stopNoise(fade = NOISE_FADE_OUT) {
+  clearTimeout(noisePreviewTimer); noisePreviewTimer = null;
+  if (noisePreviewBtn) { showPlaying(noisePreviewBtn, false); noisePreviewBtn = null; }
+  if (!noisePlayer || !ctx) return;
+  const { src, g } = noisePlayer, now = ctx.currentTime;
+  noisePlayer = null;
+  g.gain.cancelScheduledValues(now);
+  g.gain.setValueAtTime(g.gain.value, now);
+  g.gain.linearRampToValueAtTime(0, now + fade);
+  try { src.stop(now + fade + 0.05); } catch (e) {}
+}
+
+function sessionNoiseOn() { if (settings.noise) startNoise(settings.noiseType); }
+
+/* Noise previews. From a ▶ button: plays until tapped again (or Settings is closed).
+   From dragging the volume slider: plays briefly, then fades out by itself. */
+let noisePreviewTimer = null, noisePreviewBtn = null;
+function previewNoise(type, btn = null) {
+  ensureAudio();
+  startNoise(type, 0.6);               // also stops any noise already playing
+  if (btn) { noisePreviewBtn = btn; showPlaying(btn, true); }
+  else noisePreviewTimer = setTimeout(() => stopNoise(1.5), 4000);
+}
+function toggleNoisePreview(btn, type) {
+  if (noisePreviewBtn === btn) stopNoise(0.8);
+  else previewNoise(type, btn);
+}
+
+/* Bell previews (chime ▶ buttons and Test bells): one at a time, and each
+   button toggles — tap to play, tap again to stop. */
+let preview = null, previewToken = 0;   // preview: { btn, bell, timer }
+
+function showPlaying(btn, on) {
+  btn.classList.toggle('playing', on);   // CSS swaps the button's ▶ icon for ■
+  btn.setAttribute('aria-pressed', on);
+}
+
+function stopPreview(fade = 0.3) {
+  previewToken++;                      // cancels a preview still waiting for its file
+  if (!preview) return;
+  if (preview.bell) silenceBell(preview.bell, fade);
+  clearTimeout(preview.timer);
+  showPlaying(preview.btn, false);
+  preview = null;
+}
+
+function togglePreview(btn, key, setKey = settings.bellSet) {
+  const wasPlaying = preview && preview.btn === btn;
+  stopPreview();
+  if (wasPlaying) return;
+  ensureAudio();
+  const token = previewToken, p = preview = { btn, bell: null, timer: null };
+  showPlaying(btn, true);
+  prepareBellSet(setKey).then(() => {
+    if (token !== previewToken) return;
+    p.bell = ringBell(key, ctx.currentTime + 0.05, setKey);
+    // turn the button back to ▶ when the bell has rung out
+    p.timer = setTimeout(() => { if (preview === p) { showPlaying(btn, false); preview = null; } },
+                         (p.bell.end - ctx.currentTime) * 1000);
+  });
+}
+
+/* ============================ Session engine ============================ */
+/*
+ * The wall clock (Date.now) is the source of truth for elapsed time, so the
+ * display is always correct after the screen locks or the tab is hidden.
+ * All bells are pre-scheduled on the Web Audio clock, which keeps running
+ * in the background, so they ring on time even when JS timers are throttled.
+ * If the audio clock drifts or was suspended, bells are rescheduled.
+ */
+const session = {
+  state: 'idle',        // idle | running | paused | done
+  events: [],           // { t, bell, fired }
+  segments: [],         // { name, start, end, idx }
+  total: 0,
+  startWall: 0,         // Date.now() at elapsed 0 (adjusted on resume)
+  pausedElapsed: 0,
+  anchor: 0,            // ctx.currentTime corresponding to elapsed 0
+  scheduled: [],        // bells handed to the audio engine
+};
+
+/** Lay out the session from a plan (stage minutes + settle-in), by default the current settings. */
+function buildTimeline(plan = { minutes: settings.minutes, settle: settings.settle }) {
+  const events = [], segments = [];
+  let t = 0;
+  if (plan.settle) { segments.push({ name: 'Settling in', start: 0, end: SETTLE_SECONDS, idx: -1 }); t = SETTLE_SECONDS; }
+  STAGES.forEach((st, i) => {
+    const d = Math.round(plan.minutes[i] * 60);
+    if (d <= 0) return; // 0 minutes = skip stage
+    events.push({ t, bell: st.bell, fired: false });
+    segments.push({ name: st.name, start: t, end: t + d, idx: i });
+    t += d;
+  });
+  events.push({ t, bell: CLOSING_BELL, fired: false });
+  Object.assign(session, { events, segments, total: t, plan: { minutes: plan.minutes.slice(), settle: !!plan.settle } });
+}
+
+/* A running or paused session is saved, so if the phone reloads or closes the page
+   it picks up where it was (the wall clock keeps the time right). */
+const SESSION_KEY = 'meditation-timer-session';
+const RESTORE_DONE_FOR = 15 * 60;       // s: a session that ended this recently shows "Session complete"
+const RESTORE_PAUSED_FOR = 12 * 3600;   // s: how long a paused session is kept
+function saveSession() {
+  try {
+    if (session.state === 'running' || session.state === 'paused') {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({
+        state: session.state, startWall: session.startWall, pausedElapsed: session.pausedElapsed,
+        plan: session.plan, savedAt: Date.now(),
+      }));
+    } else localStorage.removeItem(SESSION_KEY);
+  } catch (e) {}
+}
+function restoreSession() {
+  let s = null;
+  try { s = JSON.parse(localStorage.getItem(SESSION_KEY)); } catch (e) {}
+  if (s && s.plan && Array.isArray(s.plan.minutes) && s.plan.minutes.length === STAGES.length &&
+      s.plan.minutes.every(m => Number.isFinite(+m) && +m >= 0)) {
+    buildTimeline({ minutes: s.plan.minutes.map(Number), settle: s.plan.settle });
+    const el = (Date.now() - s.startWall) / 1000;
+    if (s.state === 'paused' && Date.now() - s.savedAt < RESTORE_PAUSED_FOR * 1000 && s.pausedElapsed < session.total) {
+      session.state = 'paused';
+      session.pausedElapsed = +s.pausedElapsed || 0;
+    } else if (s.state === 'running' && el >= 0 && el < session.total) {
+      session.state = 'running';
+      session.startWall = s.startWall;
+      session.restored = true;
+      // Browsers only let sound start after a tap; try anyway, and ask for a tap if it's blocked.
+      ensureAudio();
+      startKeepAlive();
+      scheduleBells();
+      prepareBellSet();
+      sessionNoiseOn();
+      acquireWakeLock();
+    } else if (s.state === 'running' && el >= session.total && el < session.total + RESTORE_DONE_FOR) {
+      session.state = 'done';
+    }
+  }
+  if (session.state === 'idle') buildTimeline();
+  saveSession();
+  render();
+}
+// If the sound was blocked or cut, any tap brings it back: during a session the tick
+// then reschedules the bells; after one, a closing bell that never rang rings now.
+document.addEventListener('pointerdown', () => {
+  if (!ctx || ctx.state === 'running') return;
+  if (session.state === 'running') ensureAudio();
+  else if (session.state === 'done') ensureClosingBell();
+}, true);
+
+function elapsed() {
+  if (session.state === 'running') return (Date.now() - session.startWall) / 1000;
+  if (session.state === 'paused') return session.pausedElapsed;
+  if (session.state === 'done') return session.total;
+  return 0;
+}
+
+/** Cancel bells that haven't started; mark ones already sounding as fired. */
+function cancelPending() {
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  for (const s of session.scheduled) {
+    if (s.when > now + 0.02) silenceBell(s);
+    else s.ev.fired = true;
+  }
+  session.scheduled = [];
+}
+
+function scheduleBells() {
+  cancelPending();
+  const el = elapsed(), now = ctx.currentTime;
+  session.anchor = now - el;
+  for (const ev of session.events) {
+    // a stage bell that's too late is skipped, but the closing bell always rings
+    if (ev.fired || (ev.bell !== CLOSING_BELL && ev.t < el - LATE_BELL_GRACE)) continue;
+    const when = Math.max(now + 0.05, session.anchor + ev.t);
+    const b = ringBell(ev.bell, when);
+    b.ev = ev;
+    session.scheduled.push(b);
+  }
+}
+
+function start() {
+  ensureAudio();
+  buildTimeline();
+  session.state = 'running';
+  session.startWall = Date.now();
+  session.pausedElapsed = 0;
+  session.restored = false;
+  startKeepAlive();
+  scheduleBells();
+  prepareBellSet();
+  sessionNoiseOn();
+  acquireWakeLock();
+  saveSession();
+  render();
+}
+
+function pause() {
+  session.pausedElapsed = elapsed();
+  session.state = 'paused';
+  cancelPending();
+  stopNoise(2);
+  saveSession();
+  render();
+}
+
+function resume() {
+  ensureAudio();
+  session.startWall = Date.now() - session.pausedElapsed * 1000;
+  session.state = 'running';
+  session.restored = false;
+  startKeepAlive();
+  scheduleBells();
+  prepareBellSet();
+  sessionNoiseOn();
+  acquireWakeLock();
+  saveSession();
+  render();
+}
+
+function stop() {
+  if (ctx) {
+    for (const s of session.scheduled) silenceBell(s, 1.5);
+  }
+  session.scheduled = [];
+  session.state = 'idle';
+  session.restored = false;
+  stopNoise(1.5);
+  stopKeepAlive();
+  releaseWakeLock();
+  buildTimeline();
+  saveSession();
+  render();
+}
+
+/** Make sure the closing bell rings: if it hasn't started (the sound was cut, or the
+    audio clock fell behind), ring it now, or as soon as sound comes back. */
+function ensureClosingBell() {
+  if (!ctx) return;
+  const ev = session.events[session.events.length - 1];
+  if (!ev || ev.fired) return;
+  const s = session.scheduled.find(b => b.ev === ev);
+  if (s && ctx.state === 'running' && s.when <= ctx.currentTime + 1) return;   // ringing, or about to
+  if (s) { silenceBell(s); session.scheduled = session.scheduled.filter(b => b !== s); }
+  const ring = () => {
+    if (session.state !== 'done' || ev.fired) return;
+    const b = ringBell(CLOSING_BELL, ctx.currentTime + 0.05);
+    b.ev = ev; ev.fired = true;
+    session.scheduled.push(b);
+  };
+  if (ctx.state === 'running') ring();
+  else ctx.resume().then(ring).catch(() => {});
+}
+
+function finish() {
+  session.state = 'done';
+  session.restored = false;
+  ensureClosingBell();
+  saveSession();
+  stopNoise(8); // fade out slowly under the closing bell
+  releaseWakeLock();
+  // let the closing bell ring out before dropping the keep-alive
+  const last = session.scheduled[session.scheduled.length - 1];
+  const ms = last && ctx ? Math.max(0, (last.end - ctx.currentTime) * 1000) : 0;
+  setTimeout(() => { if (session.state !== 'running') stopKeepAlive(); }, ms + 500);
+  render();
+}
+
+function tick() {
+  if (session.state !== 'running') return;
+  if (elapsed() >= session.total) { finish(); return; }
+
+  if (ctx) {
+    if (ctx.state !== 'running') {
+      if (!resuming) {
+        resuming = true;
+        ctx.resume().then(() => { if (session.state === 'running') scheduleBells(); })
+          .catch(() => {}).finally(() => { resuming = false; });
+      }
+    } else {
+      // keep bells marked as fired once they start sounding
+      for (const s of session.scheduled) if (s.when <= ctx.currentTime) s.ev.fired = true;
+      const drift = ctx.currentTime - (session.anchor + elapsed());
+      if (Math.abs(drift) > 0.5) scheduleBells();
+    }
+  }
+  render();
+}
+setInterval(tick, 250);
+
+/* =============================== Wake Lock ============================== */
+let wakeLock = null;
+async function acquireWakeLock() {
+  if (!('wakeLock' in navigator) || wakeLock) return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  } catch (e) { /* denied, e.g. low battery or not visible */ }
+}
+function releaseWakeLock() {
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') {
+    if (session.state === 'running' || session.state === 'paused') acquireWakeLock();
+    tick();
+    render();
+  }
+});
+
+/* ================================== UI ================================== */
+const $ = id => document.getElementById(id);
+const ui = {
+  dots: $('dots'), stageName: $('stageName'), time: $('time'), sub: $('sub'),
+  start: $('startBtn'), startLabel: $('startLabel'), stop: $('stopBtn'), stopLabel: $('stopLabel'),
+  settingsBtn: $('settingsBtn'), wakeNote: $('wakeNote'),
+  settings: $('settings'), durationRows: $('durationRows'), totalLabel: $('totalLabel'), splitBar: $('splitBar'),
+  settle: $('settleChk'), volume: $('volume'), testBells: $('testBells'),
+};
+// render() runs 4× a second: only touch the page when the text actually changes
+const setText = (el, s) => { if (el.textContent !== s) el.textContent = s; };
+
+function fmt(sec) {
+  sec = Math.max(0, Math.ceil(sec - 0.001));
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+}
+function fmtMinutes(sec) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return s ? `${m} min ${s} s` : `${m} min`;
+}
+
+STAGES.forEach(() => {
+  const d = document.createElement('span');
+  d.className = 'dot';
+  ui.dots.appendChild(d);
+});
+
+/* ----------------------------- Progress ring ---------------------------- */
+/*
+ * The Start button's rim is a ring of the session's stages: a dim arc for each
+ * stage, filled in gold as it passes, with a small light marking "now".
+ * Angles are radians clockwise from 12 o'clock, in the ring's 120×120 viewBox.
+ */
+const RING_R = 57;
+const RING_GAP = 0.09;   // gap between stages (radians); the rounded line ends take up part of it
+const ring = { track: $('ringTrack'), fill: $('ringFill'), head: $('ringHead'), key: '', arcs: [], t0: 0, span: 1 };
+
+const ringXY = a => [60 + RING_R * Math.sin(a), 60 - RING_R * Math.cos(a)];
+const ringPt = a => ringXY(a).map(v => v.toFixed(3)).join(' ');
+function arcPath(a0, a1) {
+  const arc = (to, large) => `A${RING_R} ${RING_R} 0 ${large} 1 ${ringPt(to)}`;
+  if (a1 - a0 > 2 * Math.PI - 0.02) return `M${ringPt(0)}${arc(Math.PI, 0)}${arc(0, 0)}`;   // full circle: two halves
+  return `M${ringPt(a0)}${arc(a1, a1 - a0 > Math.PI ? 1 : 0)}`;
+}
+
+/** Lay out one arc per stage, in proportion to its length (only when the plan changes). */
+function layoutRing() {
+  const segs = session.segments.filter(s => s.idx >= 0);   // the settle-in isn't on the ring
+  const key = segs.map(s => `${s.start}-${s.end}`).join();
+  if (key === ring.key) return;
+  ring.key = key;
+  ring.t0 = segs.length ? segs[0].start : 0;
+  ring.span = Math.max(1, session.total - ring.t0);
+  const gap = segs.length > 1 ? RING_GAP : 0, k = 2 * Math.PI / ring.span;
+  ring.arcs = segs.map(s => {
+    const a0 = (s.start - ring.t0) * k + gap / 2;
+    return { a0, a1: Math.max(a0 + 0.001, (s.end - ring.t0) * k - gap / 2) };
+  });
+  ring.track.innerHTML = ring.arcs.map(a => `<path d="${arcPath(a.a0, a.a1)}"/>`).join('');
+  ring.fill.innerHTML = ring.arcs.map(() => '<path/>').join('');
+}
+
+function drawRing(st, el) {
+  layoutRing();
+  const a = st === 'done' ? 2 * Math.PI : st === 'idle' ? 0
+          : 2 * Math.PI * Math.min(1, Math.max(0, (el - ring.t0) / ring.span));
+  ring.arcs.forEach(({ a0, a1 }, i) => {
+    const p = ring.fill.children[i];
+    if (a > a0) p.setAttribute('d', arcPath(a0, Math.min(a, a1)));
+    else p.removeAttribute('d');
+  });
+  const [x, y] = ringXY(a);
+  ring.head.setAttribute('cx', x.toFixed(3));
+  ring.head.setAttribute('cy', y.toFixed(3));
+}
+
+function render() {
+  const st = session.state, el = elapsed();
+  document.body.classList.toggle('active', st === 'running' || st === 'paused');
+  document.body.classList.toggle('paused', st === 'paused');
+  document.body.classList.toggle('done', st === 'done');
+
+  let currentIdx = -2;
+  if (st === 'idle') {
+    setText(ui.stageName, 'Ready');
+    setText(ui.time, fmt(session.total - (settings.settle ? SETTLE_SECONDS : 0)));
+    setText(ui.sub, settings.settle ? `+ ${SETTLE_SECONDS} s settle-in` : '');
+  } else if (st === 'done') {
+    setText(ui.stageName, 'Session complete');
+    setText(ui.time, '00:00');
+    setText(ui.sub, fmtMinutes(session.total));
+    currentIdx = STAGES.length;
+  } else {
+    let seg = session.segments[0];
+    for (const s of session.segments) if (s.start <= el) seg = s;
+    currentIdx = seg.idx;
+    setText(ui.stageName, seg.name);
+    // Big number: the whole session left. It holds still during the settle-in, so it starts where Ready showed.
+    const t0 = session.plan.settle ? SETTLE_SECONDS : 0;
+    setText(ui.time, fmt(session.total - Math.max(el, t0)));
+    const stageLeft = `${fmt(seg.end - el)} left in this stage`;
+    setText(ui.sub, st === 'paused' ? `Paused · ${stageLeft}`
+                  : session.restored && ctx && ctx.state !== 'running' ? 'Tap anywhere to turn the bells back on'
+                  : stageLeft);
+  }
+
+  [...ui.dots.children].forEach((d, i) => {
+    d.classList.toggle('now', i === currentIdx);
+    d.classList.toggle('done', currentIdx > i);
+  });
+  drawRing(st, el);
+
+  setText(ui.startLabel, st === 'running' ? 'Hold to pause' : st === 'paused' ? 'Resume' : 'Start');
+  ui.stop.disabled = !(st === 'running' || st === 'paused');
+  if (ui.stop.disabled) disarmStop();
+  setText(ui.wakeNote, 'wakeLock' in navigator ? '' : 'Screen wake lock not supported in this browser');
+}
+
+/* During a session a tap does nothing: pausing takes a 1-second hold (an inner ring
+   fills while you hold), so a stray touch with eyes closed can't pause it unnoticed. */
+const HOLD_MS = 1000;
+let holdTimer = null, holdFired = false;
+function startHold() {
+  holdFired = false;
+  if (session.state !== 'running' || holdTimer) return;
+  document.body.classList.add('holding');
+  holdTimer = setTimeout(() => {
+    holdTimer = null; holdFired = true;
+    document.body.classList.remove('holding');
+    if (navigator.vibrate) try { navigator.vibrate(15); } catch (e) {}
+    pause();
+  }, HOLD_MS);
+}
+function cancelHold() {
+  if (!holdTimer) return;
+  clearTimeout(holdTimer); holdTimer = null;
+  document.body.classList.remove('holding');
+}
+ui.start.addEventListener('pointerdown', e => { if (e.button <= 0) startHold(); });
+for (const type of ['pointerup', 'pointerleave', 'pointercancel']) ui.start.addEventListener(type, cancelHold);
+ui.start.addEventListener('contextmenu', e => e.preventDefault());   // no long-press menu
+ui.start.addEventListener('keydown', e => {
+  if ((e.key !== ' ' && e.key !== 'Enter') || e.repeat) return;
+  holdFired = false;
+  if (session.state === 'running') { e.preventDefault(); startHold(); }
+});
+ui.start.addEventListener('keyup', e => { if (e.key === ' ' || e.key === 'Enter') cancelHold(); });
+
+ui.start.addEventListener('click', () => {
+  if (holdFired) { holdFired = false; return; }   // the release that ended a hold-to-pause
+  const st = session.state;
+  if (st === 'running') return;
+  if (st === 'paused') resume();
+  else start();
+});
+
+// Stop needs two taps (so a stray touch with eyes closed won't end the session)
+let stopTimer = null;
+function disarmStop() {
+  clearTimeout(stopTimer); stopTimer = null;
+  ui.stop.classList.remove('armed'); setText(ui.stopLabel, 'Stop');
+}
+ui.stop.addEventListener('click', () => {
+  if (stopTimer) { disarmStop(); stop(); return; }
+  ui.stop.classList.add('armed'); setText(ui.stopLabel, 'Tap again to stop');
+  stopTimer = setTimeout(disarmStop, 3000);
+});
+
+/* ------------------------------ Settings UI ----------------------------- */
+function buildSettingsUI() {
+  ui.durationRows.innerHTML = '';
+  ui.splitBar.innerHTML = '';
+  STAGES.forEach((st, i) => {
+    // each stage is a lighter shade of gold, in the split bar and on its row
+    const tint = (1 - 0.66 * i / Math.max(1, STAGES.length - 1)).toFixed(2);
+    const seg = document.createElement('span');
+    seg.style.opacity = tint;
+    ui.splitBar.appendChild(seg);
+
+    const row = document.createElement('div');
+    row.className = 'row';
+    const id = `dur${i}`;
+    row.innerHTML = `<label for="${id}"><span class="stage-dot" style="opacity:${tint}"></span>${st.name}</label>
+      <span class="stepper">
+        <button type="button" data-step="-1" aria-label="Shorter ${st.name}"><svg class="i" aria-hidden="true"><use href="#i-minus"/></svg></button>
+        <input type="number" id="${id}" inputmode="decimal" min="0" max="240" step="0.5">
+        <button type="button" data-step="1" aria-label="Longer ${st.name}"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg></button>
+      </span>`;
+    const input = row.querySelector('input');
+    input.value = settings.minutes[i];
+    const commit = v => {
+      if (!Number.isFinite(v) || v < 0) v = STAGES[i].defaultMin;
+      v = Math.min(240, Math.round(v * 60) / 60);
+      settings.minutes[i] = v;
+      if (settings.minutes.every(m => m <= 0)) settings.minutes[i] = v = STAGES[i].defaultMin;
+      input.value = v;
+      settings.split = settings.minutes.slice();   // hand-edited times become the new proportions
+      onSettingsChanged();
+    };
+    input.addEventListener('change', () => commit(parseFloat(input.value)));
+    // − / + step to the next whole half-minute down / up
+    for (const b of row.querySelectorAll('[data-step]')) b.addEventListener('click', () => {
+      const halves = settings.minutes[i] * 2;
+      commit(Math.max(0, (b.dataset.step > 0 ? Math.floor(halves + 1e-9) + 1 : Math.ceil(halves - 1e-9) - 1) / 2));
+    });
+    ui.durationRows.appendChild(row);
+  });
+  ui.settle.checked = settings.settle;
+  ui.volume.value = settings.volume;
+  $('noiseChk').checked = settings.noise;
+  $('noiseVolume').value = settings.noiseVolume;
+  paintRange(ui.volume);
+  paintRange($('noiseVolume'));
+  refreshChoices();
+}
+
+function onSettingsChanged() {
+  saveSettings();
+  if (session.state === 'idle' || session.state === 'done') { session.state = 'idle'; buildTimeline(); }
+  const stagesSec = settings.minutes.reduce((a, m) => a + Math.round(m * 60), 0);
+  ui.totalLabel.textContent = fmtMinutes(stagesSec);
+  settings.minutes.forEach((m, i) => {             // split bar: one segment per stage, sized by its minutes
+    const seg = ui.splitBar.children[i];
+    if (seg) { seg.style.flexGrow = m; seg.hidden = !(m > 0); }
+  });
+  for (const d of dials) d.set(stagesSec / 60);
+  render();
+}
+
+/* --------------------------- Total-time dial ---------------------------- */
+/*
+ * A ruler of minutes slides under a fixed pointer: drag it (or flick it, scroll,
+ * tap a number, or use the arrow keys) and it settles on a whole minute.
+ * Changing the total rescales every stage, keeping settings.split's proportions.
+ */
+const DIAL_MIN = 1, DIAL_MAX = 90;   // minutes
+const DIAL_PX = 16;                  // pixels per minute on the ruler
+
+/** Split a total (minutes) across the stages by settings.split, in half-minute steps. */
+function splitTotal(total) {
+  const w = settings.split, sum = w.reduce((a, b) => a + b, 0);
+  const units = Math.round(total * 2);
+  const ideal = w.map(x => units * x / sum);
+  const out = ideal.map(Math.floor);
+  let left = units - out.reduce((a, b) => a + b, 0);
+  ideal.map((x, i) => [x - out[i], i]).sort((a, b) => b[0] - a[0])
+       .forEach(([, i]) => { if (left > 0) { out[i]++; left--; } });
+  // every stage in use keeps at least half a minute, when there's room for it
+  const used = w.map(x => x > 0);
+  if (units >= used.filter(Boolean).length) {
+    used.forEach((u, i) => {
+      if (u && out[i] === 0) { out[out.indexOf(Math.max(...out))]--; out[i]++; }
+    });
+  }
+  return out.map(u => u / 2);
+}
+
+function createDial(el, onInput) {
+  el.classList.add('dial');
+  el.tabIndex = 0;
+  el.setAttribute('role', 'slider');
+  el.setAttribute('aria-label', 'Total session time');
+  el.setAttribute('aria-valuemin', DIAL_MIN);
+  el.setAttribute('aria-valuemax', DIAL_MAX);
+  el.innerHTML = '<div class="dial-track"></div><div class="dial-pointer"></div>';
+  const track = el.firstChild, ticks = {};
+  for (let m = DIAL_MIN; m <= DIAL_MAX; m++) {
+    const t = document.createElement('div');
+    t.className = 'tick' + (m % 5 === 0 ? ' major' : '');
+    t.style.left = (m - DIAL_MIN) * DIAL_PX + 'px';
+    if (m % 5 === 0 || m === DIAL_MIN) t.dataset.label = m;
+    track.appendChild(t);
+    ticks[m] = t;
+  }
+
+  let pos = DIAL_MIN, shown = null, drag = null, anim = 0, wheelTimer = null;
+  const clamp = v => Math.min(DIAL_MAX, Math.max(DIAL_MIN, v));
+  const busy = () => drag || anim || wheelTimer;
+
+  function draw() {
+    track.style.transform = `translate3d(${el.clientWidth / 2 - (pos - DIAL_MIN) * DIAL_PX}px,0,0)`;
+  }
+  function mark(m) {
+    if (ticks[shown]) ticks[shown].classList.remove('on');
+    shown = m;
+    if (ticks[m]) ticks[m].classList.add('on');
+    el.setAttribute('aria-valuenow', m);
+    el.setAttribute('aria-valuetext', `${m} minutes`);
+  }
+  /** Move because the person did something: report each new whole minute. */
+  function userMove(p) {
+    pos = clamp(p); draw();
+    const m = Math.round(pos);
+    if (m !== shown) {
+      mark(m);
+      if (navigator.vibrate) try { navigator.vibrate(2); } catch (e) {}   // a soft detent on Android
+      onInput(m);
+    }
+  }
+  /** Coast with velocity v (minutes per ms), then settle on `target` (or the nearest minute). */
+  function glide(v, target = null) {
+    cancelAnimationFrame(anim);
+    let last = performance.now();
+    const step = now => {
+      const dt = Math.min(32, now - last); last = now;
+      if (Math.abs(v) > 0.002) {
+        v *= Math.pow(0.995, dt);                     // friction
+        userMove(pos + v * dt);
+        if (pos <= DIAL_MIN || pos >= DIAL_MAX) v = 0;
+      } else {
+        const to = target ?? Math.round(pos), d = to - pos;
+        if (Math.abs(d) < 0.01) { userMove(to); anim = 0; return; }
+        userMove(pos + d * Math.min(1, dt * 0.015));  // ease into place
+      }
+      anim = requestAnimationFrame(step);
+    };
+    anim = requestAnimationFrame(step);
+  }
+
+  el.addEventListener('pointerdown', e => {
+    if (e.button > 0) return;
+    cancelAnimationFrame(anim); anim = 0;
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    drag = { x: e.clientX, pos, lastX: e.clientX, lastT: e.timeStamp, v: 0, moved: false };
+    el.classList.add('dragging');
+  });
+  el.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const dx = e.clientX - drag.lastX, dt = e.timeStamp - drag.lastT;
+    if (dt > 0) drag.v = 0.7 * (-dx / DIAL_PX / dt) + 0.3 * drag.v;
+    drag.lastX = e.clientX; drag.lastT = e.timeStamp;
+    if (Math.abs(e.clientX - drag.x) > 4) drag.moved = true;
+    if (drag.moved) userMove(drag.pos - (e.clientX - drag.x) / DIAL_PX);
+  });
+  const release = e => {
+    if (!drag) return;
+    const d = drag; drag = null;
+    el.classList.remove('dragging');
+    if (!d.moved && e.type === 'pointerup') {          // a tap: go to the minute that was tapped
+      const r = el.getBoundingClientRect();
+      glide(0, clamp(Math.round(pos + (e.clientX - r.left - r.width / 2) / DIAL_PX)));
+    } else {
+      glide(e.timeStamp - d.lastT > 80 ? 0 : d.v);     // no flick if the finger paused before lifting
+    }
+  };
+  el.addEventListener('pointerup', release);
+  el.addEventListener('pointercancel', release);
+
+  el.addEventListener('wheel', e => {
+    e.preventDefault();
+    cancelAnimationFrame(anim); anim = 0;
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    userMove(pos + delta / (e.deltaMode ? 1 : DIAL_PX * 2));
+    clearTimeout(wheelTimer);
+    wheelTimer = setTimeout(() => { wheelTimer = null; glide(0); }, 150);
+  }, { passive: false });
+
+  el.addEventListener('keydown', e => {
+    const m = Math.round(pos);
+    const to = { ArrowRight: m + 1, ArrowUp: m + 1, ArrowLeft: m - 1, ArrowDown: m - 1,
+                 PageUp: m + 5, PageDown: m - 5, Home: DIAL_MIN, End: DIAL_MAX }[e.key];
+    if (to === undefined) return;
+    e.preventDefault();
+    cancelAnimationFrame(anim); anim = 0;
+    userMove(clamp(to));
+  });
+
+  new ResizeObserver(draw).observe(el);   // also redraws when Settings is opened
+
+  return {
+    /** Show a total set elsewhere (ignored while the person is turning this dial). */
+    set(minutes) {
+      if (busy()) return;
+      pos = clamp(minutes); draw(); mark(Math.round(pos));
+    },
+  };
+}
+
+const dials = [$('homeDial')].map(el => createDial(el, minutes => {
+  settings.minutes = splitTotal(minutes);
+  settings.minutes.forEach((m, i) => { const inp = $(`dur${i}`); if (inp) inp.value = m; });
+  onSettingsChanged();
+}));
+
+ui.settle.addEventListener('change', () => { settings.settle = ui.settle.checked; onSettingsChanged(); });
+ui.volume.addEventListener('input', () => {
+  settings.volume = +ui.volume.value;
+  if (master) master.gain.setTargetAtTime(volumeToGain(settings.volume), ctx.currentTime, 0.05);
+});
+ui.volume.addEventListener('change', saveSettings);
+
+/** Sliders show their filled part in gold: WebKit has no native "progress" part, so CSS reads --fill. */
+function paintRange(r) { r.style.setProperty('--fill', `${(r.value - r.min) / (r.max - r.min) * 100}%`); }
+for (const r of document.querySelectorAll('input[type=range]')) r.addEventListener('input', () => paintRange(r));
+
+function applyNoiseVolume() {
+  if (noiseBus) noiseBus.gain.setTargetAtTime(noiseVolumeToGain(settings.noiseVolume), ctx.currentTime, 0.05);
+}
+$('noiseVolume').addEventListener('input', () => {
+  settings.noiseVolume = +$('noiseVolume').value;
+  ensureAudio();
+  applyNoiseVolume();
+  // Let you hear the level while dragging: play a preview if nothing is playing, or keep the current preview going.
+  if (!noisePlayer) previewNoise(settings.noiseType);
+  else if (noisePreviewTimer) { clearTimeout(noisePreviewTimer); noisePreviewTimer = setTimeout(() => stopNoise(1.5), 2500); }
+});
+$('noiseVolume').addEventListener('change', saveSettings);
+
+/** A selectable row with a ▶ preview button. */
+function addChoice(container, key, item, onPick, onPreview) {
+  const row = document.createElement('div');
+  row.className = 'choice';
+  row.innerHTML = `<button class="pick" data-key="${key}"><span class="radio" aria-hidden="true"></span>
+      <span>${item.label}<small>${item.desc}</small></span></button>
+    <button class="preview" aria-label="Preview ${item.label}">
+      <svg class="i ic-play" aria-hidden="true"><use href="#i-play"/></svg><svg class="i ic-stop" aria-hidden="true"><use href="#i-stop"/></svg>
+    </button>`;
+  row.querySelector('.pick').addEventListener('click', onPick);
+  row.querySelector('.preview').addEventListener('click', e => onPreview(e.currentTarget));
+  container.appendChild(row);
+}
+Object.entries(BELL_SETS).forEach(([key, set]) => addChoice($('bellStyles'), key, set,
+  () => { settings.bellSet = key; saveSettings(); refreshChoices(); prefetchBellSet(); prepareBellSet(); },
+  btn => togglePreview(btn, 'stage1', key)));
+Object.entries(NOISE_TYPES).forEach(([key, n]) => addChoice($('noiseTypes'), key, n,
+  () => { settings.noiseType = key; saveSettings(); refreshChoices(); },
+  btn => toggleNoisePreview(btn, key)));
+$('noiseChk').addEventListener('change', () => {
+  settings.noise = $('noiseChk').checked; saveSettings(); refreshChoices();
+});
+function refreshChoices() {
+  const mark = (b, on) => { b.classList.toggle('selected', on); b.setAttribute('aria-pressed', on); };
+  for (const b of $('bellStyles').querySelectorAll('.pick')) mark(b, b.dataset.key === settings.bellSet);
+  for (const b of $('noiseTypes').querySelectorAll('.pick')) mark(b, b.dataset.key === settings.noiseType);
+  $('noiseTypes').classList.toggle('off', !settings.noise);
+  $('noiseVolumeRow').classList.toggle('off', !settings.noise);
+}
+
+// Test bells: a round button per bell showing its stage number (a bell icon for the closing bell)
+Object.entries(BELL_LABELS).forEach(([key, label]) => {
+  const [num, name] = label.includes(' · ') ? label.split(' · ') : ['', label];
+  const b = document.createElement('button');
+  b.setAttribute('aria-label', `Play ${label}`);
+  b.innerHTML = `<span class="tb-dot">${num ? `<span class="tb-n">${num}</span>`
+                                            : '<svg class="i tb-n" aria-hidden="true"><use href="#i-bell"/></svg>'}
+      <svg class="i tb-stop" aria-hidden="true"><use href="#i-stop"/></svg></span><span>${name}</span>`;
+  b.addEventListener('click', () => togglePreview(b, key));
+  ui.testBells.appendChild(b);
+});
+
+$('resetBtn').addEventListener('click', () => {
+  settings = structuredClone(DEFAULTS);
+  if (master) master.gain.setTargetAtTime(volumeToGain(settings.volume), ctx.currentTime, 0.05);
+  applyNoiseVolume();
+  buildSettingsUI();
+  onSettingsChanged();
+});
+const mainEl = document.querySelector('main');
+function openSettings() {
+  ui.settings.hidden = false;
+  mainEl.inert = true;                 // the timer underneath can't be tapped or tabbed to
+  ui.settings.focus({ preventScroll: true });   // keyboard focus starts inside the sheet
+}
+function closeSettings() {
+  if (ui.settings.hidden) return;
+  ui.settings.hidden = true;
+  mainEl.inert = false;
+  stopPreview(1);
+  if (session.state !== 'running') stopNoise(1);
+  ui.settingsBtn.focus({ preventScroll: true });
+}
+ui.settingsBtn.addEventListener('click', openSettings);
+$('closeSettings').addEventListener('click', closeSettings);
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSettings(); });
+// a hairline under the header once the page scrolls beneath it
+ui.settings.addEventListener('scroll', () => {
+  $('sheetBar').classList.toggle('scrolled', ui.settings.scrollTop > 4);
+}, { passive: true });
+
+buildSettingsUI();
+onSettingsChanged();
+prefetchBellSet();
+restoreSession();
+
+/* ========================= Offline support (PWA) ======================== */
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+</script>
+</body>
+</html>
