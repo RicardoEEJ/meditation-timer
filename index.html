@@ -111,7 +111,7 @@
   }
   .dial.dragging { cursor: grabbing; }
   .dial-track { position: absolute; left: 0; top: 0; bottom: 0; will-change: transform; }
-  .tick { position: absolute; top: .5rem; width: 1px; height: .65rem; margin-left: -.5px; background: rgba(255,255,255,.18); }
+  .tick { position: absolute; top: 1rem; width: 1px; height: .65rem; margin-left: -.5px; background: rgba(255,255,255,.18); }   /* top: room for the pointer's glow */
   .tick.major { height: 1.15rem; background: rgba(255,255,255,.42); }
   .tick[data-label]::after {
     content: attr(data-label); position: absolute; top: 1.55rem; left: 50%; transform: translateX(-50%);
@@ -120,7 +120,7 @@
   }
   .tick.on::after { color: var(--accent-hi); transform: translateX(-50%) scale(1.2); }
   .dial-pointer {
-    position: absolute; left: 50%; top: .3rem; width: 2px; height: 1.55rem; margin-left: -1px; border-radius: 2px;
+    position: absolute; left: 50%; top: .8rem; width: 2px; height: 1.55rem; margin-left: -1px; border-radius: 2px;
     background: var(--accent); box-shadow: 0 0 10px rgba(184,149,90,.7);
   }
   .dial-pointer::before {
